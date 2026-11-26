@@ -186,7 +186,7 @@ function setSource(s) {
 }
 
 // ---------- 狀態列 ----------
-let lastFrames = null, lastT = 0;
+let lastFrames = null, lastT = 0, pollTick = 0;
 async function poll() {
   if (source !== 'mjpeg') {
     if (vid.videoWidth) $('res').textContent = `${vid.videoWidth}×${vid.videoHeight}`;
@@ -198,13 +198,24 @@ async function poll() {
     }
   } else {
     lastFrames = null;
-    try {
-      const s = await (await fetch('/status', { cache: 'no-store' })).json();
-      setConn(s.connected, s.connected ? `已連線（${LABEL.mjpeg}）` : '攝影機未連線');
-      $('res').textContent = s.width ? `${s.width}×${s.height}` : '—';
-      $('fps').textContent = `${s.fps} fps`;
-    } catch (e) { setConn(false, '樹莓派無回應'); }
   }
+  // 狀態只問一次伺服器，相容模式的狀態列和錄影狀態共用；
+  // WebRTC 模式的解析度、fps 由瀏覽器自己算，只需要錄影狀態，所以每 4 秒問一次就好
+  if (source !== 'mjpeg' && pollTick++ % 2) return;
+  const s = await fetchStatus();
+  if (source === 'mjpeg') {
+    if (!s) { setConn(false, '伺服器無回應'); return; }
+    setConn(s.connected, s.connected ? `已連線（${LABEL.mjpeg}）` : '攝影機未連線');
+    $('res').textContent = s.width ? `${s.width}×${s.height}` : '—';
+    $('fps').textContent = `${s.fps} fps`;
+  }
+}
+async function fetchStatus() {
+  try {
+    const s = await (await fetch('/status', { cache: 'no-store' })).json();
+    renderRec(s);
+    return s;
+  } catch (e) { return null; }
 }
 setInterval(poll, 2000);
 
@@ -232,9 +243,6 @@ function renderRec(s) {
       : c.stalled ? `<span class="wait">錄影沒有寫入！</span>${kept}`
       : c.active ? `<span class="live">錄影中</span>${kept}` : `<span class="wait">等待攝影機…</span>${kept}`)
     : `未錄影${kept}`;
-}
-async function pollRec() {
-  try { renderRec(await (await fetch('/status', { cache: 'no-store' })).json()); } catch (e) {}
 }
 // 跳出密碼視窗，回傳輸入的密碼（取消回傳 null）
 function askPassword(title, err) {
@@ -272,14 +280,14 @@ $('recBtn').onclick = async () => {
       }
       if (!res.ok) throw new Error(await res.text());
       if (recAuth && pw) { try { sessionStorage.setItem(PW_KEY, pw); } catch (e) {} }
-      await pollRec();
+      await fetchStatus();
       return;
     }
     alert('密碼錯誤太多次，請稍後再試');
   } catch (e) { alert('切換錄影失敗：' + e.message); }
   finally { $('recBtn').disabled = false; }
 };
-pollRec(); setInterval(pollRec, 3000);
+poll();
 
 // ---------- 檢視模式 / 全螢幕 / 截圖 ----------
 function applyView() {

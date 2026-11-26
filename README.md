@@ -211,7 +211,7 @@ MediaMTX 錄影時發現聲音和實際時間差超過 5 秒就重設錄影，�
 
 ## 自動測試
 
-只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，28 項）：
+只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，33 項）：
 
 ```bash
 python3 -m unittest discover -s tests -t .
@@ -222,3 +222,7 @@ python3 -m unittest discover -s tests -t .
 
 看門狗（2026-11-26 起）：錄影路徑 `camv` 卡住但來源 `cam` 正常時，只讓影像轉送重連，不重啟 MediaMTX（看網頁的人不會斷）；
 來源也卡住、或 30 秒內重連過還是卡住，才重啟 MediaMTX。
+
+相容模式（MJPEG）在 Orin 上原本打不開：JetPack 內建 OpenCV 用的是 FFmpeg 4.4，RTSP 的 `timeout` 在 4.x 代表「監聽等別人連進來」。
+現在 `cupola_receiver.py` 依 FFmpeg 版本選參數（4.x 用 `stimeout`、5 以後用 `timeout`），樹莓派行為不變。
+網頁狀態輪詢合併成一個：1080P／4K 模式每 4 秒、相容模式每 2 秒問一次 `/status`；錄影檔清單快取 5 秒。

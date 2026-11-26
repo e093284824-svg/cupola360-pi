@@ -53,6 +53,28 @@ class JanitorTest(unittest.TestCase):
             j.check()
         self.assertEqual(self.files(), ["4.ts", "5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "notes.txt"])
 
+    def test_scan_is_cached_and_refreshed_after_delete(self):
+        t = {"now": 0.0}
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, max_rec_gb=5 / 1024,
+                       log=lambda *_: None, clock=lambda: t["now"])
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            self.assertEqual(j.status()["files"], 10)
+            newest = os.path.join(self.rec, "camv", "10.ts")
+            with open(newest, "wb") as f:
+                f.write(b"x")
+            os.utime(newest, (5000, 5000))
+            self.assertEqual(j.status()["files"], 10, "5 秒內用快取")
+            t["now"] += 6
+            self.assertEqual(j.status()["files"], 11)
+            self.assertEqual(j.newest_mtime(), 5000)
+            j.check()                                  # 超過上限會刪檔，快取要跟著更新
+            self.assertEqual(j.status()["files"], len(self.files()) - 1)  # 扣掉 notes.txt
+
+    def test_newest_mtime_none_when_unmounted(self):
+        j = RecJanitor(self.rec, mount=self.dir, log=lambda *_: None)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=False):
+            self.assertIsNone(j.newest_mtime())
+
     def test_not_mounted_does_nothing(self):
         j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, max_rec_gb=1 / 1024, log=lambda *_: None)
         with mock.patch.object(rec_janitor.os.path, "ismount", return_value=False):

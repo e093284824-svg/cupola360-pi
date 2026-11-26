@@ -110,21 +110,6 @@ class JpegHub:
             return self.seq, self.jpeg
 
 
-def newest_mtime(rec_dir):
-    """錄影資料夾裡最新的錄影檔修改時間（epoch 秒），沒有檔案回傳 None。"""
-    newest = None
-    for root, _dirs, names in os.walk(rec_dir):
-        for n in names:
-            if n.endswith((".ts", ".mp4")):
-                try:
-                    t = os.path.getmtime(os.path.join(root, n))
-                except OSError:
-                    continue
-                if newest is None or t > newest:
-                    newest = t
-    return newest
-
-
 def make_handler(hub, source_label, whep_base, janitor=None, session=None, control=None, auth=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -286,6 +271,9 @@ def main():
     args = p.parse_args()
 
     rec_mount = args.rec_mount or os.path.dirname(args.rec_dir.rstrip("/")) or "/"
+    janitor = RecJanitor(args.rec_dir, mount=rec_mount, min_free_gb=args.rec_min_free_gb,
+                         target_free_gb=args.rec_min_free_gb + 2, log=log,
+                         max_rec_gb=args.rec_max_gb).start()
     always = [x for x in args.record_paths.split(",") if x]
     relay = None
     if args.rec_control and always and args.rec_relay:
@@ -307,7 +295,7 @@ def main():
         control = RecControl(always[0], args.rec_state, args.mediamtx_api, log=log,
                              on_change=on_change,
                              can_record=lambda: os.path.ismount(rec_mount), relay=relay,
-                             last_write=lambda: newest_mtime(args.rec_dir),
+                             last_write=janitor.newest_mtime,
                              stall_after=args.rec_stall_minutes * 60).start()
         auth = RecAuth(args.rec_password_file, log=log)
         log("錄影開關：" + ("切換錄影需要密碼" if auth.enabled else
@@ -327,9 +315,6 @@ def main():
         session.start_thread()
         log(f"錄影控制：每次通電錄 {args.rec_minutes:g} 分鐘（{always[0]}），"
             f"這次開機剩 {session.remaining() / 60:.1f} 分鐘")
-    janitor = RecJanitor(args.rec_dir, mount=rec_mount, min_free_gb=args.rec_min_free_gb,
-                         target_free_gb=args.rec_min_free_gb + 2, log=log,
-                         max_rec_gb=args.rec_max_gb).start()
     led = None
     if always and not args.no_led:
         led = LedStatus(session, janitor, always[0], args.mediamtx_api, log=log).start()

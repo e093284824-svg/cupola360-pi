@@ -15,6 +15,7 @@
 
 import argparse
 import os
+import re
 import signal
 import sys
 import threading
@@ -54,6 +55,20 @@ def log(msg):
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
+def ffmpeg_timeout_option(build_info, usec=5000000):
+    """依 OpenCV 用的 FFmpeg 版本選 RTSP 連線逾時參數（單位微秒，預設 5 秒）。
+
+    FFmpeg 4.x（avformat 58，例如 Jetson JetPack 內建的 OpenCV）：RTSP 的 timeout 是
+    「等別人連進來」的時間，會讓 FFmpeg 改成監聽模式而打不開攝影機，要用 stimeout。
+    FFmpeg 5 以後（avformat 59+，例如 pip 的 opencv-python）：stimeout 拿掉了，改用 timeout。
+    看不出版本時兩個都給（舊行為，樹莓派上可用）。
+    """
+    m = re.search(r"avformat:\s*YES\s*\((\d+)\.", build_info or "")
+    if not m:
+        return f"stimeout;{usec}|timeout;{usec}"
+    return f"stimeout;{usec}" if int(m.group(1)) < 59 else f"timeout;{usec}"
+
+
 class StreamReader:
     """背景讀取 RTSP，只保留最新畫面；斷線會自動重連。"""
 
@@ -62,9 +77,9 @@ class StreamReader:
         self.reconnect_delay = reconnect_delay
         # 必須在開啟 VideoCapture 之前設定 FFmpeg 參數
         transport = "udp" if use_udp else "tcp"
-        # stimeout 給 FFmpeg 4.x、timeout 給 FFmpeg 5 以後，單位都是微秒（5 秒）
+        import cv2
         os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
-            f"rtsp_transport;{transport}|stimeout;5000000|timeout;5000000"
+            f"rtsp_transport;{transport}|" + ffmpeg_timeout_option(cv2.getBuildInformation())
         )
         self._lock = threading.Lock()
         self._frame = None
