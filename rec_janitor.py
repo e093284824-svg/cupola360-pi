@@ -1,7 +1,8 @@
 """錄影空間管理：所有「刪舊錄影」的規則都在這裡（循環錄影）。
 
 三個規則，任何一個成立就從最舊的開始刪（最新那個 MediaMTX 可能正在寫，一律不刪）：
-- 保留時間 keep_minutes：比這更舊的錄影刪掉（0＝不限；例如 Orin 只留最近 60 分鐘）
+- 保留時間 keep_minutes：比這更舊的錄影刪掉（0＝不限；例如 Orin 只留最近 60 分鐘）。
+  只在 keep_active() 為 True（正在錄影）時才刪：停止錄影後舊錄影一直保留，不會被當成過期刪掉
 - 剩餘空間 min_free_gb：錄影碟剩不到這麼多就刪，刪到 target_free_gb
 - 總量上限 max_rec_gb：錄影加起來超過就刪，刪到上限的 95%（0＝不限）
 MediaMTX 的 recordDeleteAfter 設 0s（不刪），避免兩邊各自刪、設定分散。
@@ -19,7 +20,7 @@ VIDEO_EXT = (".mp4", ".ts")
 class RecJanitor:
     def __init__(self, rec_dir="/mnt/usb/cupola_rec", mount="/mnt/usb", min_free_gb=4.0,
                  target_free_gb=6.0, interval=60.0, log=print, max_rec_gb=0.0, cache_s=5.0,
-                 clock=time.monotonic, keep_minutes=0.0, wall=time.time):
+                 clock=time.monotonic, keep_minutes=0.0, wall=time.time, keep_active=None):
         self.rec_dir = rec_dir
         self.mount = mount
         self.min_free = min_free_gb * 1024 ** 3
@@ -28,6 +29,7 @@ class RecJanitor:
         self.max_rec = max_rec_gb * 1024 ** 3
         self.target_rec = self.max_rec * 0.95
         self.keep_s = keep_minutes * 60
+        self.keep_active = keep_active or (lambda: True)
         self.wall = wall
         self.interval = interval
         self.log = log
@@ -88,7 +90,7 @@ class RecJanitor:
             return 0
         files = self.scan(fresh=True)
         total = sum(size for _t, size, _p in files)
-        cutoff = self.wall() - self.keep_s if self.keep_s > 0 else None
+        cutoff = self.wall() - self.keep_s if self.keep_s > 0 and self.keep_active() else None
         low_space = shutil.disk_usage(self.mount).free < self.min_free
         over_cap = self.max_rec > 0 and total > self.max_rec
         reasons = set()

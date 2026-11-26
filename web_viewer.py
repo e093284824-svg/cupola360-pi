@@ -275,7 +275,10 @@ def main():
     rec_mount = args.rec_mount or os.path.dirname(args.rec_dir.rstrip("/")) or "/"
     janitor = RecJanitor(args.rec_dir, mount=rec_mount, min_free_gb=args.rec_min_free_gb,
                          target_free_gb=args.rec_min_free_gb + 2, log=log,
-                         max_rec_gb=args.rec_max_gb, keep_minutes=args.rec_keep_minutes).start()
+                         max_rec_gb=args.rec_max_gb, keep_minutes=args.rec_keep_minutes,
+                         # 只在開著錄影時才依保留時間刪；停止錄影後舊錄影保留（沒有錄影開關就一律適用）
+                         keep_active=lambda: control is None or control.enabled)
+    control = None   # 錄影開關（下面才建立）；清理程式等它建好才啟動，避免一開始誤刪
     always = [x for x in args.record_paths.split(",") if x]
     relay = None
     if args.rec_control and always and args.rec_relay:
@@ -317,6 +320,7 @@ def main():
         session.start_thread()
         log(f"錄影控制：每次通電錄 {args.rec_minutes:g} 分鐘（{always[0]}），"
             f"這次開機剩 {session.remaining() / 60:.1f} 分鐘")
+    janitor.start()
     led = None
     if always and not args.no_led:
         led = LedStatus(session, janitor, always[0], args.mediamtx_api, log=log).start()

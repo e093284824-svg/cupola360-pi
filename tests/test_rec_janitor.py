@@ -69,6 +69,33 @@ class JanitorTest(unittest.TestCase):
             j.check()
         self.assertEqual(self.files(), ["9.ts", "notes.txt"])
 
+    def test_keep_minutes_paused_while_recording_stopped(self):
+        recording = {"on": False}
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=1, log=lambda *_: None,
+                       wall=lambda: 10 ** 9, keep_active=lambda: recording["on"])
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            self.assertEqual(j.check(), 0, "停止錄影時舊錄影要保留")
+            recording["on"] = True
+            self.assertEqual(j.check(), 9, "開始錄影後才依保留時間刪")
+        self.assertEqual(self.files(), ["9.ts", "notes.txt"])
+
+    def test_low_space_still_applies_while_stopped(self):
+        free = {"v": 0}
+        real_remove = os.remove
+
+        def remove(p):
+            real_remove(p)
+            free["v"] += MB
+
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=3 / 1024, target_free_gb=4 / 1024,
+                       keep_minutes=1, log=lambda *_: None, wall=lambda: 10 ** 9,
+                       keep_active=lambda: False)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True), \
+                mock.patch.object(rec_janitor.shutil, "disk_usage",
+                                  side_effect=lambda _: Usage(100 * MB, 0, free["v"])), \
+                mock.patch.object(rec_janitor.os, "remove", side_effect=remove):
+            self.assertEqual(j.check(), 4, "空間不足的保險不管錄影開關都要刪")
+
     def test_keep_zero_means_no_age_limit(self):
         j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=0, log=lambda *_: None,
                        wall=lambda: 10 ** 9)

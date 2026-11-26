@@ -211,7 +211,7 @@ MediaMTX 錄影時發現聲音和實際時間差超過 5 秒就重設錄影，�
 
 ## 自動測試
 
-只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，37 項）：
+只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，39 項）：
 
 ```bash
 python3 -m unittest discover -s tests -t .
@@ -229,3 +229,10 @@ python3 -m unittest discover -s tests -t .
 
 刪舊錄影集中在 `rec_janitor.py`（2026-11-26）：保留時間 `--rec-keep-minutes`、剩餘空間 `--rec-min-free-gb`、總量上限 `--rec-max-gb`，
 任何一個成立就從最舊的刪（最新那個不刪）。MediaMTX 的 `recordDeleteAfter` 都設 `0s`。Orin 用 `--rec-keep-minutes 60`，網頁顯示「保留最近 1 小時」。
+
+### Orin 錄影段長、隨身碟自動掛載（2026-11-26）
+
+- 錄影改成 **10 分鐘一個檔**（約 390MB）：Orin 不斷電，不需要樹莓派那樣 1 分鐘一段。FAT32 單檔上限 4GB（4K 約 1 小時 40 分）。
+- **保留 1 小時只在開著錄影時才刪**：按「停止錄影」後舊錄影一直保留（例如要拔隨身碟出來複製）。空間不足（剩 < 4GB）的保險不管開關都會刪。
+- **隨身碟插上就自動掛載**：`sudo ~/cupola360/orin/usb_automount.sh` 設定 udev 規則（只認 UUID 980D-2B32）。拔掉時自動卸載、錄影暫停；插回去幾秒內掛回，錄影開關開著就自動繼續錄。
+- 拔隨身碟前請先在網頁按「停止錄影」（Orin 已拿掉 flush，錄影中直接拔損失會比較多）。

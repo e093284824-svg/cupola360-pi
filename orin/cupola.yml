@@ -41,11 +41,12 @@ paths:
   camv:
     source: publisher
     record: yes
-    # 錄在 USB 隨身碟 /mnt/usb/cupola_rec_orin/camv/（MediaMTX 規定要有 %path；隨身碟原本的檔案和樹莓派的 cupola_rec/ 不會動），每 1 分鐘一個檔（約 40MB），檔名是開始錄的時間
-    # 1 分鐘一段：突然斷電最多只影響最後那 1 分鐘；MPEG-TS 被切斷也還能播
+    # 錄在 USB 隨身碟 /mnt/usb/cupola_rec_orin/camv/（MediaMTX 規定要有 %path；隨身碟原本的檔案和樹莓派的 cupola_rec/ 不會動），每 10 分鐘一個檔（約 390MB），檔名是開始錄的時間
+    # Orin 不斷電，10 分鐘一段（樹莓派會隨時拔電才用 1 分鐘）：1 小時約 6～7 個檔；
+    # FAT32 單檔上限 4GB（4K 約 1 小時 40 分），10 分鐘遠低於上限；隨身碟被拔或程式當掉最多影響正在寫的那 10 分鐘
     recordPath: /mnt/usb/cupola_rec_orin/%path/%Y-%m-%d_%H-%M-%S
     recordFormat: mpegts
-    recordSegmentDuration: 1m
+    recordSegmentDuration: 10m
     # 不在這裡刪：保留最近 1 小時、空間不足都由 web_viewer.py 的錄影清理（rec_janitor.py）負責，
     # 設定在 ~/cupola360/orin/viewer.env（--rec-keep-minutes、--rec-min-free-gb）
     recordDeleteAfter: 0s
