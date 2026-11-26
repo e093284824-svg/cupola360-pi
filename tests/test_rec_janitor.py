@@ -53,6 +53,37 @@ class JanitorTest(unittest.TestCase):
             j.check()
         self.assertEqual(self.files(), ["4.ts", "5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "notes.txt"])
 
+    def test_keep_minutes_deletes_older_files(self):
+        # 檔案 mtime 是 1000～1009 秒；現在 1000+60*1+5 秒、保留 1 分鐘 → 1005 以前的要刪
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=1, log=lambda *_: None,
+                       wall=lambda: 1000 + 65)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            self.assertEqual(j.check(), 5)
+            self.assertEqual(j.status()["keep_minutes"], 1)
+        self.assertEqual(self.files(), ["5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "notes.txt"])
+
+    def test_keep_minutes_never_deletes_newest(self):
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=1, log=lambda *_: None,
+                       wall=lambda: 10 ** 9)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            j.check()
+        self.assertEqual(self.files(), ["9.ts", "notes.txt"])
+
+    def test_keep_zero_means_no_age_limit(self):
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=0, log=lambda *_: None,
+                       wall=lambda: 10 ** 9)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            self.assertEqual(j.check(), 0)
+            self.assertIsNone(j.status()["keep_minutes"])
+
+    def test_age_and_cap_combined(self):
+        # 保留時間只會刪 0～2，但上限 5MB 會再刪到剩 4 個
+        j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, keep_minutes=1, max_rec_gb=5 / 1024,
+                       log=lambda *_: None, wall=lambda: 1003 + 60)
+        with mock.patch.object(rec_janitor.os.path, "ismount", return_value=True):
+            j.check()
+        self.assertEqual(self.files(), ["6.ts", "7.ts", "8.ts", "9.ts", "notes.txt"])
+
     def test_scan_is_cached_and_refreshed_after_delete(self):
         t = {"now": 0.0}
         j = RecJanitor(self.rec, mount=self.dir, min_free_gb=0, max_rec_gb=5 / 1024,

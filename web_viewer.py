@@ -252,6 +252,8 @@ def main():
                         "錄在系統碟上時設成 /）")
     p.add_argument("--rec-min-free-gb", type=float, default=4.0,
                    help="隨身碟剩餘空間低於這個值就刪最舊的錄影（預設 4 GB）")
+    p.add_argument("--rec-keep-minutes", type=float, default=0,
+                   help="只保留最近幾分鐘的錄影，更舊的自動刪掉（預設 0＝不限，只看空間）")
     p.add_argument("--rec-max-gb", type=float, default=0,
                    help="錄影總量上限，超過就刪最舊的錄影（預設 0＝不限，只看剩餘空間）")
     p.add_argument("--no-led", action="store_true", help="不要用綠燈顯示錄影狀態")
@@ -273,7 +275,7 @@ def main():
     rec_mount = args.rec_mount or os.path.dirname(args.rec_dir.rstrip("/")) or "/"
     janitor = RecJanitor(args.rec_dir, mount=rec_mount, min_free_gb=args.rec_min_free_gb,
                          target_free_gb=args.rec_min_free_gb + 2, log=log,
-                         max_rec_gb=args.rec_max_gb).start()
+                         max_rec_gb=args.rec_max_gb, keep_minutes=args.rec_keep_minutes).start()
     always = [x for x in args.record_paths.split(",") if x]
     relay = None
     if args.rec_control and always and args.rec_relay:

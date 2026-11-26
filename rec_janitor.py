@@ -1,7 +1,11 @@
-"""錄影空間管理：隨身碟剩餘空間不足時，自動刪掉最舊的錄影檔（循環錄影）。
+"""錄影空間管理：所有「刪舊錄影」的規則都在這裡（循環錄影）。
 
-MediaMTX 只能依「時間」刪舊檔，這裡改依「剩餘空間」刪，隨身碟多大就錄多久。
-只會動 rec_dir 底下的錄影檔；rec_dir 所在的位置沒有掛載隨身碟時什麼都不做。
+三個規則，任何一個成立就從最舊的開始刪（最新那個 MediaMTX 可能正在寫，一律不刪）：
+- 保留時間 keep_minutes：比這更舊的錄影刪掉（0＝不限；例如 Orin 只留最近 60 分鐘）
+- 剩餘空間 min_free_gb：錄影碟剩不到這麼多就刪，刪到 target_free_gb
+- 總量上限 max_rec_gb：錄影加起來超過就刪，刪到上限的 95%（0＝不限）
+MediaMTX 的 recordDeleteAfter 設 0s（不刪），避免兩邊各自刪、設定分散。
+只會動 rec_dir 底下的錄影檔（.ts/.mp4）；rec_dir 所在的位置沒有掛載錄影碟時什麼都不做。
 """
 
 import os
@@ -15,7 +19,7 @@ VIDEO_EXT = (".mp4", ".ts")
 class RecJanitor:
     def __init__(self, rec_dir="/mnt/usb/cupola_rec", mount="/mnt/usb", min_free_gb=4.0,
                  target_free_gb=6.0, interval=60.0, log=print, max_rec_gb=0.0, cache_s=5.0,
-                 clock=time.monotonic):
+                 clock=time.monotonic, keep_minutes=0.0, wall=time.time):
         self.rec_dir = rec_dir
         self.mount = mount
         self.min_free = min_free_gb * 1024 ** 3
@@ -23,6 +27,8 @@ class RecJanitor:
         # 錄影總量上限（0＝不限）：超過就刪最舊的，刪到上限的 95% 為止
         self.max_rec = max_rec_gb * 1024 ** 3
         self.target_rec = self.max_rec * 0.95
+        self.keep_s = keep_minutes * 60
+        self.wall = wall
         self.interval = interval
         self.log = log
         # 掃描結果快取幾秒：網頁每 2 秒問狀態、錄影警告每 2 秒看最新檔，不用每次都掃隨身碟
@@ -74,42 +80,41 @@ class RecJanitor:
                 "total_gb": round(u.total / 1024 ** 3, 1), "files": len(files),
                 "rec_gb": round(size / 1024 ** 3, 2),
                 "oldest": os.path.basename(files[0]) if files else None,
-                "newest": os.path.basename(files[-1]) if files else None}
+                "newest": os.path.basename(files[-1]) if files else None,
+                "keep_minutes": self.keep_s / 60 or None}
 
     def check(self):
         if not os.path.ismount(self.mount) or not os.path.isdir(self.rec_dir):
             return 0
-        files = self._files_oldest_first()
-        sizes = {}
-        for p in files:
-            try:
-                sizes[p] = os.path.getsize(p)
-            except OSError:
-                sizes[p] = 0
-        total = sum(sizes.values())
+        files = self.scan(fresh=True)
+        total = sum(size for _t, size, _p in files)
+        cutoff = self.wall() - self.keep_s if self.keep_s > 0 else None
         low_space = shutil.disk_usage(self.mount).free < self.min_free
         over_cap = self.max_rec > 0 and total > self.max_rec
-        if not low_space and not over_cap:
-            return 0
+        reasons = set()
         deleted = 0
-        # 最新的那個檔案 MediaMTX 可能正在寫，不刪
-        for p in files[:-1]:
-            space_ok = not low_space or shutil.disk_usage(self.mount).free >= self.target_free
-            cap_ok = not over_cap or total <= self.target_rec
-            if space_ok and cap_ok:
+        # 舊到新；最新的那個 MediaMTX 可能正在寫，不刪
+        for mtime, size, p in files[:-1]:
+            too_old = cutoff is not None and mtime < cutoff
+            need_space = low_space and shutil.disk_usage(self.mount).free < self.target_free
+            need_cap = over_cap and total > self.target_rec
+            if not (too_old or need_space or need_cap):
                 break
             try:
                 os.remove(p)
-                deleted += 1
-                total -= sizes[p]
             except OSError as e:
                 self.log(f"錄影清理：刪除失敗 {p}：{e}")
+                continue
+            deleted += 1
+            total -= size
+            reasons.add("超過保留時間" if too_old else "空間不足" if need_space else "超過錄影上限")
         if deleted:
             self.scan(fresh=True)   # 刪過檔，快取要更新
-            why = "超過錄影上限" if over_cap else "空間不足"
-            self.log(f"錄影清理：{why}，刪掉最舊的 {deleted} 個錄影檔，"
-                     f"錄影共 {total / 1024 ** 3:.1f} GB，"
-                     f"剩餘 {shutil.disk_usage(self.mount).free / 1024 ** 3:.1f} GB")
+            # 保留時間每分鐘都會刪 1 個，是正常循環，不用每次都記；空間或上限才記
+            if reasons != {"超過保留時間"}:
+                self.log(f"錄影清理：{'、'.join(sorted(reasons))}，刪掉最舊的 {deleted} 個錄影檔，"
+                         f"錄影共 {total / 1024 ** 3:.1f} GB，"
+                         f"剩餘 {shutil.disk_usage(self.mount).free / 1024 ** 3:.1f} GB")
         return deleted
 
     def run_forever(self):

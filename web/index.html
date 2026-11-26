@@ -237,7 +237,8 @@ function renderRec(s) {
   const r = s.recording, btn = $('recBtn');
   btn.textContent = c.enabled ? '停止錄影' : '開始錄影';
   btn.className = c.enabled ? 'stop' : 'start';
-  const kept = r && r.mounted && r.files ? `・已存 ${r.files} 檔 ${fmtGB(r.rec_gb)}` : '';
+  const keep = r && r.keep_minutes ? (r.keep_minutes % 60 ? `${r.keep_minutes} 分鐘` : `${r.keep_minutes / 60} 小時`) : '';
+  const kept = r && r.mounted && r.files ? `・已存 ${r.files} 檔 ${fmtGB(r.rec_gb)}${keep ? `（保留最近 ${keep}）` : ''}` : '';
   $('recInfo').innerHTML = c.enabled
     ? (c.disk_ok === false ? `<span class="wait">錄影碟沒有插好，暫停錄影</span>`
       : c.stalled ? `<span class="wait">錄影沒有寫入！</span>${kept}`
