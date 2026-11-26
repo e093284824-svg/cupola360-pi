@@ -31,11 +31,18 @@ class RtspConn:
         self.lock = threading.Lock()
 
     def close(self):
-        for x in (self.f, self.sock):
-            try:
-                x.close()
-            except OSError:
-                pass
+        # 可能從別的執行緒呼叫，而讀取的執行緒正卡在 self.f.read() 等資料（例如攝影機沒送畫面）。
+        # 這時不能 f.close()：它要等那個 read 放開鎖，會整個卡住。
+        # 只 shutdown + 關 socket：對方（MediaMTX）收到 FIN 會斷線，卡住的 read 就會返回，
+        # 讀取的執行緒自己結束；檔案物件之後被回收時一起釋放。
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            self.sock.close()
+        except OSError:
+            pass
 
     def send_request(self, method, url, headers=None, body=b""):
         self.cseq += 1
@@ -127,6 +134,8 @@ class VideoRelay:
     def __init__(self, src, dst, log=print, retry=3.0, keepalive=20.0):
         self.src = src
         self.dst = dst
+        self.src_path = src.rstrip("/").rsplit("/", 1)[-1]
+        self.dst_path = dst.rstrip("/").rsplit("/", 1)[-1]
         self.log = log
         self.retry = retry
         self.keepalive = keepalive
@@ -150,9 +159,17 @@ class VideoRelay:
             if not self.want:
                 return
             self.want = False
-            for c in self._conns:
-                c.close()
+            conns = list(self._conns)
+        for c in conns:
+            c.close()
         self.log("影像轉送：停止")
+
+    def reconnect(self):
+        """關掉目前的連線，讓轉送重新連（看門狗發現轉送卡住、但來源正常時用）。"""
+        with self._lock:
+            conns = list(self._conns)
+        for c in conns:
+            c.close()
 
     def _run(self):
         me = self._thread
@@ -169,9 +186,9 @@ class VideoRelay:
             finally:
                 self.connected = False
                 with self._lock:
-                    for c in self._conns:
-                        c.close()
-                    self._conns = []
+                    conns, self._conns = self._conns, []
+                for c in conns:
+                    c.close()
             if self.want:
                 time.sleep(self.retry)
 

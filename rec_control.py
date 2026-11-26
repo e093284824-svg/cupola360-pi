@@ -42,6 +42,8 @@ class RecControl:
         self.last_write_at = None
         self.disk_ok = True
         self.lock = threading.Lock()
+        # check() 會同時被背景執行緒和網頁按鈕（set）呼叫，要排隊，避免重複送設定、重複記錄
+        self._check_lock = threading.Lock()
         self.enabled = default_on
         self.changed_at = None   # 上次切換的時間（epoch 秒）
         self.active = False      # MediaMTX 實際上正在錄（record 開著且攝影機有連上）
@@ -94,6 +96,10 @@ class RecControl:
         return self.status()
 
     def check(self):
+        with self._check_lock:
+            self._check()
+
+    def _check(self):
         disk_ok = bool(self.can_record())
         if disk_ok != self.disk_ok:
             self.log("錄影開關：錄影碟已掛載" if disk_ok else "錄影開關：錄影碟沒有掛載，暫停錄影")

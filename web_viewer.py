@@ -287,9 +287,15 @@ def main():
 
     rec_mount = args.rec_mount or os.path.dirname(args.rec_dir.rstrip("/")) or "/"
     always = [x for x in args.record_paths.split(",") if x]
+    relay = None
+    if args.rec_control and always and args.rec_relay:
+        src, _, dst = args.rec_relay.partition(":")
+        rtsp = os.environ.get("CUPOLA_MTX_RTSP", "rtsp://127.0.0.1:8554")
+        relay = VideoRelay(f"{rtsp}/{src}", f"{rtsp}/{dst}", log=log)
     watchdog = None
     if not args.no_watchdog:
-        watchdog = MtxWatchdog(args.mediamtx_api, log=log, always=always).start()
+        watchdog = MtxWatchdog(args.mediamtx_api, log=log, always=always,
+                               relays=[relay] if relay else ()).start()
         log(f"看門狗已啟動：轉送串流卡住 8 秒會自動重啟 MediaMTX（錄影路徑：{','.join(always) or '無'}）")
     control = None
     auth = None
@@ -298,11 +304,6 @@ def main():
             # 錄影時看門狗沒人看也要檢查；停止錄影就只在有人看時檢查
             if watchdog:
                 (watchdog.always.add if on else watchdog.always.discard)(always[0])
-        relay = None
-        if args.rec_relay:
-            src, _, dst = args.rec_relay.partition(":")
-            rtsp = os.environ.get("CUPOLA_MTX_RTSP", "rtsp://127.0.0.1:8554")
-            relay = VideoRelay(f"{rtsp}/{src}", f"{rtsp}/{dst}", log=log)
         control = RecControl(always[0], args.rec_state, args.mediamtx_api, log=log,
                              on_change=on_change,
                              can_record=lambda: os.path.ismount(rec_mount), relay=relay,
