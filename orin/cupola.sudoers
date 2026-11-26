@@ -1,0 +1,2 @@
+# 讓 nvidia 免密碼重啟 Cupola360 的兩個服務（只限 restart）
+nvidia ALL=(root) NOPASSWD: /usr/bin/systemctl restart cupola-mediamtx cupola-viewer, /usr/bin/systemctl restart cupola-mediamtx, /usr/bin/systemctl restart cupola-viewer

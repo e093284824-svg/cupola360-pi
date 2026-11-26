@@ -1,0 +1,9 @@
+# 讓 leo 不用密碼重啟 Cupola 的兩個服務（只限這些指令）
+Cmnd_Alias CUPOLA_RESTART = \
+    /usr/bin/systemctl restart cupola-mediamtx, \
+    /usr/bin/systemctl restart cupola-viewer, \
+    /usr/bin/systemctl restart cupola-mediamtx.service, \
+    /usr/bin/systemctl restart cupola-viewer.service, \
+    /usr/bin/systemctl restart cupola-mediamtx cupola-viewer, \
+    /usr/bin/systemctl restart cupola-mediamtx.service cupola-viewer.service
+leo ALL=(root) NOPASSWD: CUPOLA_RESTART

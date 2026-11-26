@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cupola360 即時畫面</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaef;
+    --muted: #8b93a5; --accent: #4cc2ff; --ok: #3ecf8e; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px 16px; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .status { display: flex; gap: 14px; color: var(--muted); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; }
+  .dot.on { background: var(--ok); }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  button, a.btn { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 12px; font: inherit; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  button:hover, a.btn:hover { background: #222632; }
+  button[aria-pressed="true"] { background: var(--accent); color: #001018; }
+  .qual { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 10px; font: inherit; cursor: pointer; }
+  main { flex: 1; position: relative; min-height: 0; background: #000; }
+  .media, #gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .media { object-fit: contain; display: none; }
+  #gl { display: none; cursor: grab; touch-action: none; }
+  #gl.dragging { cursor: grabbing; }
+  .hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); color: var(--muted);
+    background: rgba(15,17,21,.75); padding: 4px 12px; border-radius: 999px; font-size: 12px; display: none; pointer-events: none; }
+  /* 錄影開關（只有啟用 --rec-control 時才顯示） */
+  .rec { display: none; align-items: center; gap: 10px; }
+  .rec.show { display: inline-flex; }
+  .rec-info { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rec-info .live { color: var(--bad); font-weight: 600; }
+  .rec-info .live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--bad); margin-right: 6px; animation: blink 1.2s infinite; }
+  .rec-info .wait { color: #f5b041; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #recBtn.stop { border-color: var(--bad); color: var(--bad); }
+  #recBtn.start { background: var(--bad); border-color: var(--bad); color: #fff; }
+  #recBtn:disabled { opacity: .5; cursor: wait; }
+  /* 錄影停止警告：開著錄影卻很久沒有新檔 */
+  .rec-alert { display: none; width: 100%; padding: 8px 16px; background: #3a1214; color: #ffd7d7;
+    border-bottom: 1px solid var(--bad); font-weight: 600; }
+  .rec-alert.show { display: block; }
+  /* 錄影密碼視窗 */
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; min-width: 280px; }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog h2 { font-size: 15px; margin: 0 0 10px; }
+  dialog input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: inherit; }
+  dialog .err { color: var(--bad); min-height: 1.5em; font-size: 13px; margin-top: 6px; }
+  dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cupola360 即時畫面</h1>
+  <div class="status">
+    <span><span id="dot" class="dot"></span><span id="conn">連線中…</span></span>
+    <span id="res">—</span>
+    <span id="fps">— fps</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="rec" id="rec">
+    <span class="rec-info" id="recInfo">—</span>
+    <button id="recBtn" aria-live="polite">—</button>
+  </div>
+  <label class="qual">畫質
+    <select id="quality" aria-label="串流畫質">
+      <option value="sub">1080P 子串流（1920×960・15fps・低延遲）</option>
+      <option value="cam">4K 主串流（3840×1920・30fps）</option>
+      <option value="mjpeg">相容模式（960×480 MJPEG）</option>
+    </select>
+  </label>
+  <div class="seg" role="group" aria-label="檢視模式">
+    <button id="mFlat" aria-pressed="true">平面全景</button>
+    <button id="m360" aria-pressed="false">360° 檢視</button>
+  </div>
+  <button id="snap">截圖</button>
+  <button id="fs">全螢幕</button>
+</header>
+<div class="rec-alert" id="recAlert" role="alert"></div>
+<dialog id="pwDlg">
+  <form method="dialog" id="pwForm">
+    <h2 id="pwTitle">輸入錄影密碼</h2>
+    <input type="password" id="pwInput" autocomplete="current-password" aria-label="錄影密碼">
+    <div class="err" id="pwErr"></div>
+    <div class="row">
+      <button type="button" id="pwCancel">取消</button>
+      <button type="submit" id="pwOk">確定</button>
+    </div>
+  </form>
+</dialog>
+<main id="stage">
+  <video id="vid" class="media" muted autoplay playsinline></video>
+  <img id="img" class="media" alt="即時畫面">
+  <canvas id="gl"></canvas>
+  <div class="hint" id="hint">拖曳轉動視角・滾輪縮放・雙擊重設</div>
+  <div class="msg" id="msg">連線中…</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const vid = $('vid'), img = $('img'), canvas = $('gl'), msg = $('msg'), hint = $('hint');
+// 畫質選項：cam / sub 走 WebRTC（MediaMTX 轉送，經 web_viewer.py 的 /whep/ 代轉），mjpeg 走樹莓派 Python
+const LABEL = { cam: '4K 轉送', sub: '1080P 轉送', mjpeg: '相容模式' };
+// 預設 1080P；改了儲存鍵名，讓之前存成 4K 的瀏覽器也會先回到 1080P，之後再記住使用者的選擇
+const DEFAULT_QUALITY = 'sub';
+const QUALITY_KEY = 'cupolaQuality.v2';
+let source = DEFAULT_QUALITY;  // 'cam' | 'sub' | 'mjpeg'
+let is360 = false;
+let media = vid;        // 目前顯示的元素
+let pc = null, retryTimer = null;
+
+function showMsg(t) { msg.textContent = t; msg.style.display = t ? '' : 'none'; }
+function setConn(ok, text) { $('dot').classList.toggle('on', ok); $('conn').textContent = text; }
+
+// ---------- WebRTC (WHEP) 向 MediaMTX 拉流 ----------
+async function startRtc() {
+  stopRtc();
+  const path = source;
+  showMsg('連線中…'); setConn(false, '連線中…');
+  // 用區域變數 me：連線途中如果又切換畫質，舊的這條要自己關掉，不能動到新的那條
+  const me = pc = new RTCPeerConnection();
+  const stale = () => pc !== me;
+  me.addTransceiver('video', { direction: 'recvonly' });
+  me.ontrack = e => {
+    if (stale()) return;
+    // 低延遲：請瀏覽器把緩衝壓到最小（預設會緩衝約 0.5 秒）
+    try { e.receiver.jitterBufferTarget = 0; } catch (err) {}
+    try { e.receiver.playoutDelayHint = 0; } catch (err) {}
+    vid.srcObject = e.streams[0] || new MediaStream([e.track]);
+  };
+  me.onconnectionstatechange = () => {
+    if (stale()) return;
+    const s = me.connectionState;
+    if (s === 'connected') setConn(true, `已連線（${LABEL[path]}）`);
+    if (s === 'failed' || s === 'disconnected' || s === 'closed') { setConn(false, '串流中斷，重新連線中…'); retry(); }
+  };
+  try {
+    await me.setLocalDescription(await me.createOffer());
+    await new Promise(r => { if (me.iceGatheringState === 'complete') r();
+      me.onicegatheringstatechange = () => me.iceGatheringState === 'complete' && r(); setTimeout(r, 1500); });
+    if (stale()) { me.close(); return; }
+    const res = await fetch('/whep/' + path, { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: me.localDescription.sdp });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const answer = await res.text();
+    if (stale()) { me.close(); return; }
+    await me.setRemoteDescription({ type: 'answer', sdp: answer });
+  } catch (e) {
+    if (stale()) { me.close(); return; }
+    setConn(false, 'MediaMTX 無回應，重試中…'); showMsg('連不到轉送串流（MediaMTX 有在執行嗎？）'); retry();
+  }
+}
+function stopRtc() { clearTimeout(retryTimer); if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; } vid.srcObject = null; }
+function retry() { clearTimeout(retryTimer); retryTimer = setTimeout(() => source !== 'mjpeg' && startRtc(), 3000); }
+vid.addEventListener('playing', () => showMsg(''));
+
+// ---------- 子串流：樹莓派 Python 的 MJPEG ----------
+function startSub() { img.src = '/stream.mjpg?t=' + Date.now(); showMsg('等待畫面…'); }
+function stopSub() { img.removeAttribute('src'); }
+img.onload = () => showMsg('');
+img.onerror = () => { if (source !== 'mjpeg') return; showMsg('串流中斷，重新連線中…'); setTimeout(() => source === 'mjpeg' && startSub(), 2000); };
+
+function setSource(s) {
+  if (!LABEL[s]) s = DEFAULT_QUALITY;
+  source = s; $('quality').value = s;
+  try { localStorage.setItem(QUALITY_KEY, s); } catch (e) {}
+  media = s === 'mjpeg' ? img : vid;
+  if (s === 'mjpeg') { stopRtc(); startSub(); } else { stopSub(); startRtc(); }
+  $('res').textContent = '—'; $('fps').textContent = '— fps'; lastFrames = null;
+  applyView();
+}
+
+// ---------- 狀態列 ----------
+let lastFrames = null, lastT = 0;
+async function poll() {
+  if (source !== 'mjpeg') {
+    if (vid.videoWidth) $('res').textContent = `${vid.videoWidth}×${vid.videoHeight}`;
+    const q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null, now = performance.now();
+    if (q) {
+      const shown = q.totalVideoFrames - q.droppedVideoFrames;
+      if (lastFrames !== null) $('fps').textContent = `${((shown - lastFrames) / ((now - lastT) / 1000)).toFixed(1)} fps`;
+      lastFrames = shown; lastT = now;
+    }
+  } else {
+    lastFrames = null;
+    try {
+      const s = await (await fetch('/status', { cache: 'no-store' })).json();
+      setConn(s.connected, s.connected ? `已連線（${LABEL.mjpeg}）` : '攝影機未連線');
+      $('res').textContent = s.width ? `${s.width}×${s.height}` : '—';
+      $('fps').textContent = `${s.fps} fps`;
+    } catch (e) { setConn(false, '樹莓派無回應'); }
+  }
+}
+setInterval(poll, 2000);
+
+// ---------- 錄影開關（伺服器有啟用 --rec-control 才顯示） ----------
+let recEnabled = null, recAuth = false;
+const PW_KEY = 'cupolaRecPw';  // 只存在這個分頁（關掉分頁就忘記）
+function fmtGB(gb) { return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1024)} MB`; }
+function renderRec(s) {
+  const c = s.rec_control;
+  $('rec').classList.toggle('show', !!c);
+  if (!c) return;
+  recEnabled = c.enabled; recAuth = !!s.rec_auth;
+  const alertBox = $('recAlert');
+  if (c.stalled) {
+    const ago = c.last_write_at ? Math.round((Date.now() / 1000 - c.last_write_at) / 60) : null;
+    alertBox.textContent = `⚠ 錄影可能停了：開著錄影，但${ago !== null ? ` ${ago} 分鐘` : '很久'}沒有新的錄影檔。請檢查攝影機電源、網路線和錄影隨身碟。`;
+  }
+  alertBox.classList.toggle('show', !!c.stalled);
+  const r = s.recording, btn = $('recBtn');
+  btn.textContent = c.enabled ? '停止錄影' : '開始錄影';
+  btn.className = c.enabled ? 'stop' : 'start';
+  const kept = r && r.mounted && r.files ? `・已存 ${r.files} 檔 ${fmtGB(r.rec_gb)}` : '';
+  $('recInfo').innerHTML = c.enabled
+    ? (c.disk_ok === false ? `<span class="wait">錄影碟沒有插好，暫停錄影</span>`
+      : c.stalled ? `<span class="wait">錄影沒有寫入！</span>${kept}`
+      : c.active ? `<span class="live">錄影中</span>${kept}` : `<span class="wait">等待攝影機…</span>${kept}`)
+    : `未錄影${kept}`;
+}
+async function pollRec() {
+  try { renderRec(await (await fetch('/status', { cache: 'no-store' })).json()); } catch (e) {}
+}
+// 跳出密碼視窗，回傳輸入的密碼（取消回傳 null）
+function askPassword(title, err) {
+  return new Promise(resolve => {
+    const dlg = $('pwDlg');
+    $('pwTitle').textContent = title; $('pwErr').textContent = err || ''; $('pwInput').value = '';
+    const done = v => { dlg.close(); $('pwForm').onsubmit = null; $('pwCancel').onclick = null; resolve(v); };
+    $('pwForm').onsubmit = e => { e.preventDefault(); done($('pwInput').value); };
+    $('pwCancel').onclick = () => done(null);
+    dlg.oncancel = e => { e.preventDefault(); done(null); };
+    dlg.showModal(); $('pwInput').focus();
+  });
+}
+$('recBtn').onclick = async () => {
+  if (recEnabled === null) return;
+  const on = !recEnabled;
+  const action = on ? '開始錄影' : '停止錄影';
+  if (!on && !confirm('確定要停止錄影嗎？')) return;
+  $('recBtn').disabled = true;
+  try {
+    let pw = null, err = '';
+    try { pw = sessionStorage.getItem(PW_KEY); } catch (e) {}
+    for (let tries = 0; tries < 5; tries++) {
+      if (recAuth && !pw) {
+        pw = await askPassword(`${action}：輸入錄影密碼`, err);
+        if (pw === null) return;
+      }
+      const body = recAuth ? { on, password: pw } : { on };
+      const res = await fetch('/api/record', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body) });
+      if (res.status === 403) {
+        try { sessionStorage.removeItem(PW_KEY); } catch (e) {}
+        pw = null; err = '密碼錯誤，請再試一次'; recAuth = true;
+        continue;
+      }
+      if (!res.ok) throw new Error(await res.text());
+      if (recAuth && pw) { try { sessionStorage.setItem(PW_KEY, pw); } catch (e) {} }
+      await pollRec();
+      return;
+    }
+    alert('密碼錯誤太多次，請稍後再試');
+  } catch (e) { alert('切換錄影失敗：' + e.message); }
+  finally { $('recBtn').disabled = false; }
+};
+pollRec(); setInterval(pollRec, 3000);
+
+// ---------- 檢視模式 / 全螢幕 / 截圖 ----------
+function applyView() {
+  $('mFlat').setAttribute('aria-pressed', !is360); $('m360').setAttribute('aria-pressed', is360);
+  vid.style.display = media === vid ? 'block' : 'none';
+  img.style.display = media === img ? 'block' : 'none';
+  // 360° 模式時影片不能隱藏（瀏覽器會停止更新隱藏的影片畫面），改由上層的 canvas 蓋住
+  canvas.style.display = is360 ? 'block' : 'none';
+  hint.style.display = is360 ? 'block' : 'none';
+  if (is360) { initGL(); resize(); }
+}
+$('mFlat').onclick = () => { is360 = false; applyView(); };
+$('m360').onclick = () => { is360 = true; applyView(); };
+$('quality').onchange = e => setSource(e.target.value);
+$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen();
+$('snap').onclick = () => {
+  const w = media === vid ? vid.videoWidth : img.naturalWidth, h = media === vid ? vid.videoHeight : img.naturalHeight;
+  if (!w) return;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(media, 0, 0, w, h);
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `cupola_${w}x${h}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, 'image/jpeg', 0.92);
+};
+
+// ---------- 360° 檢視（WebGL：把等距長方投影貼成球面） ----------
+let gl, tex, uYaw, uPitch, uFov, uAspect, glReady = false;
+let yaw = 0, pitch = 0, fov = 90, newFrame = true;
+function initGL() {
+  if (glReady) return;
+  gl = canvas.getContext('webgl');
+  if (!gl) { alert('瀏覽器不支援 WebGL'); return; }
+  const vs = `attribute vec2 p; varying vec2 v; void main(){ v=p; gl_Position=vec4(p,0.,1.); }`;
+  const fs = `precision highp float; varying vec2 v; uniform sampler2D t;
+    uniform float yaw, pitch, fov, aspect;
+    void main(){
+      float f = tan(radians(fov)*0.5);
+      vec3 d = normalize(vec3(v.x*f*aspect, v.y*f, 1.0));
+      float cp=cos(pitch), sp=sin(pitch);
+      d = vec3(d.x, d.y*cp + d.z*sp, -d.y*sp + d.z*cp);
+      float cy=cos(yaw), sy=sin(yaw);
+      d = vec3(d.x*cy + d.z*sy, d.y, -d.x*sy + d.z*cy);
+      float lon = atan(d.x, d.z), lat = asin(clamp(d.y,-1.,1.));
+      gl_FragColor = texture2D(t, vec2(lon/(2.*3.14159265)+0.5, 0.5 - lat/3.14159265));
+    }`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+  [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR));
+  uYaw = gl.getUniformLocation(prog, 'yaw'); uPitch = gl.getUniformLocation(prog, 'pitch');
+  uFov = gl.getUniformLocation(prog, 'fov'); uAspect = gl.getUniformLocation(prog, 'aspect');
+  glReady = true;
+  // 影片只在有新畫面時才上傳貼圖，4K 比較省
+  if (vid.requestVideoFrameCallback) {
+    const onVF = () => { newFrame = true; vid.requestVideoFrameCallback(onVF); };
+    vid.requestVideoFrameCallback(onVF);
+  }
+  requestAnimationFrame(draw);
+}
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, r.width * dpr); canvas.height = Math.max(1, r.height * dpr);
+}
+window.addEventListener('resize', () => glReady && resize());
+function draw() {
+  const ready = media === vid ? vid.videoWidth > 0 : img.naturalWidth > 0;
+  if (is360 && ready) {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    if (media === img || newFrame || !vid.requestVideoFrameCallback) {
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, media); } catch (e) {}
+      newFrame = false;
+    }
+    gl.uniform1f(uYaw, yaw); gl.uniform1f(uPitch, pitch);
+    gl.uniform1f(uFov, fov); gl.uniform1f(uAspect, canvas.width / canvas.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  requestAnimationFrame(draw);
+}
+let drag = null;
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); });
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const k = (fov / canvas.clientHeight) * Math.PI / 180;
+  yaw -= (e.clientX - drag.x) * k; pitch += (e.clientY - drag.y) * k;
+  pitch = Math.max(-1.5, Math.min(1.5, pitch)); drag = { x: e.clientX, y: e.clientY };
+});
+['pointerup', 'pointercancel'].forEach(t => canvas.addEventListener(t, () => { drag = null; canvas.classList.remove('dragging'); }));
+canvas.addEventListener('wheel', e => { e.preventDefault(); fov = Math.max(30, Math.min(120, fov + e.deltaY * 0.05)); }, { passive: false });
+canvas.addEventListener('dblclick', () => { yaw = 0; pitch = 0; fov = 90; });
+
+let saved = null; try { saved = localStorage.getItem(QUALITY_KEY); } catch (e) {}
+setSource(saved || DEFAULT_QUALITY);
+</script>
+</body>
+</html>

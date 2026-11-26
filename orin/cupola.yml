@@ -1,0 +1,57 @@
+# MediaMTX 設定：把 Cupola360 攝影機的串流原封不動轉送出去（Orin 不解碼）
+# 沒寫到的設定都用 MediaMTX 的預設值。
+
+logLevel: info
+
+# 寫入佇列加大（預設 512 個封包，4K 約只能撐 1 秒）：
+# 隨身碟是 FAT32 + flush，每分鐘建立新檔時寫入會卡幾秒，佇列太小就會丟畫面、錄影中斷
+writeQueueSize: 8192
+
+# 本機 API：給 web_viewer.py 的看門狗檢查串流有沒有卡住（只聽 127.0.0.1，外部連不到）
+api: true
+apiAddress: 127.0.0.1:9997
+
+# 用不到的協定關掉，省資源
+rtmp: false
+hls: false
+srt: false
+moq: false
+
+# RTSP 轉送：rtsp://<Orin IP>:8554/cam、/sub（給 VLC、NVR 或其他程式用）
+rtsp: true
+rtspAddress: :8554
+
+# WebRTC：給瀏覽器看，延遲低
+webrtc: true
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# 只公告家用網路那張網卡（wlan0）的 IP 給瀏覽器
+webrtcIPsFromInterfacesList: [wlan0]
+
+paths:
+  # 主串流 3840x1920（含聲音）：給網頁 4K 檢視和錄影轉送用，有人用才向攝影機拉流
+  # 不直接錄這條：攝影機聲音的時間戳記比實際快約 6.8%，MediaMTX 錄影會每 20～60 秒重設、漏掉幾秒
+  cam:
+    source: rtsp://192.168.2.100/streaming
+    rtspTransport: tcp
+    sourceOnDemand: yes
+    sourceOnDemandCloseAfter: 15s
+  # 錄影用：web_viewer.py 的影像轉送（rtp_relay.py）把 cam 的影像原封不動推到這裡（不含聲音、不重新壓縮）
+  # 網頁按「開始錄影」才轉送；開機維持上次的錄影狀態
+  camv:
+    source: publisher
+    record: yes
+    # 錄在 USB 隨身碟 /mnt/usb/cupola_rec_orin/camv/（MediaMTX 規定要有 %path；隨身碟原本的檔案和樹莓派的 cupola_rec/ 不會動），每 1 分鐘一個檔（約 40MB），檔名是開始錄的時間
+    # 1 分鐘一段：突然斷電最多只影響最後那 1 分鐘；MPEG-TS 被切斷也還能播
+    recordPath: /mnt/usb/cupola_rec_orin/%path/%Y-%m-%d_%H-%M-%S
+    recordFormat: mpegts
+    recordSegmentDuration: 1m
+    # Orin 一直開著、一直錄：只保留最近 1 小時（約 2.4GB），更舊的由 MediaMTX 自動刪掉
+    # web_viewer.py 的錄影清理另外保險：隨身碟剩不到 4GB 也會刪最舊的
+    recordDeleteAfter: 1h
+  # 子串流 1920x960 15fps：有人看才向攝影機拉流
+  sub:
+    source: rtsp://192.168.2.100/substream
+    rtspTransport: tcp
+    sourceOnDemand: yes
+    sourceOnDemandCloseAfter: 15s

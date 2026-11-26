@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Microsoft JhengHei, PingFang TC, Noto Sans TC, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="800" y="62" text-anchor="middle" font-size="34" font-weight="700" fill="#0f172a">Cupola360 + 樹莓派 3：瀏覽器看 4K 360° 即時串流</text>
+  <text x="800" y="100" text-anchor="middle" font-size="19" fill="#64748b">樹莓派只轉送、不解碼，影像交給看畫面的裝置解碼</text>
+
+  <!-- Network zones -->
+  <text x="360" y="770" text-anchor="middle" font-size="17" fill="#64748b">有線 eth0</text>
+  <text x="360" y="794" text-anchor="middle" font-size="17" fill="#64748b">獨立網段</text>
+  <text x="1170" y="836" text-anchor="middle" font-size="17" fill="#64748b">Wi-Fi wlan0 · 家用網路</text>
+
+  <!-- Camera -->
+  <rect x="40" y="250" width="250" height="400" rx="18" fill="#fff7ed" stroke="#ea580c" stroke-width="2.5"/>
+  <text x="165" y="320" text-anchor="middle" font-size="28" font-weight="700" fill="#9a3412">Cupola360</text>
+  <text x="165" y="352" text-anchor="middle" font-size="19" fill="#9a3412">360° 攝影機</text>
+  <line x1="70" y1="385" x2="260" y2="385" stroke="#fdba74" stroke-width="1.5"/>
+  <text x="165" y="425" text-anchor="middle" font-size="17" font-weight="700" fill="#334155">主串流</text>
+  <text x="165" y="450" text-anchor="middle" font-size="16" fill="#334155">3840×1920 · 30 fps</text>
+  <text x="165" y="505" text-anchor="middle" font-size="17" font-weight="700" fill="#334155">子串流</text>
+  <text x="165" y="530" text-anchor="middle" font-size="16" fill="#334155">1920×960 · 15 fps</text>
+  <text x="165" y="600" text-anchor="middle" font-size="15" fill="#64748b">H.264 · RTSP</text>
+
+  <!-- Raspberry Pi -->
+  <rect x="430" y="140" width="660" height="660" rx="22" fill="#f8fafc" stroke="#16a34a" stroke-width="2.5"/>
+  <text x="760" y="178" text-anchor="middle" font-size="24" font-weight="700" fill="#166534">Raspberry Pi 3</text>
+
+  <!-- MediaMTX -->
+  <rect x="470" y="200" width="580" height="230" rx="14" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="760" y="244" text-anchor="middle" font-size="25" font-weight="700" fill="#1e40af">MediaMTX</text>
+  <text x="760" y="276" text-anchor="middle" font-size="18" fill="#1e3a8a">RTSP → WebRTC，原封不動轉送，不解碼</text>
+  <text x="760" y="314" text-anchor="middle" font-size="17" fill="#334155">路徑 /cam（4K 主串流）· /sub（子串流）</text>
+  <text x="760" y="346" text-anchor="middle" font-size="17" fill="#334155">有人看才向攝影機拉流，閒置 15 秒自動停止</text>
+  <text x="760" y="378" text-anchor="middle" font-size="17" fill="#334155">只開 RTSP + WebRTC（HLS / RTMP / SRT 關閉）</text>
+  <text x="760" y="410" text-anchor="middle" font-size="15" fill="#64748b">轉 4K 約用 0.7 顆 CPU 核心</text>
+
+  <!-- internal WHEP -->
+  <line x1="760" y1="488" x2="760" y2="434" stroke="#334155" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="776" y="466" font-size="15" fill="#334155">WHEP 代理（127.0.0.1:8889）</text>
+
+  <!-- web_viewer -->
+  <rect x="470" y="490" width="580" height="230" rx="14" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="760" y="534" text-anchor="middle" font-size="25" font-weight="700" fill="#5b21b6">web_viewer.py（Python）</text>
+  <text x="760" y="566" text-anchor="middle" font-size="18" fill="#4c1d95">網頁伺服器 :8000，瀏覽器只連這一個埠</text>
+  <text x="760" y="604" text-anchor="middle" font-size="17" fill="#334155">提供網頁、轉送 WebRTC 信令（WHEP）</text>
+  <text x="760" y="636" text-anchor="middle" font-size="17" fill="#334155">/status：連線狀態、解析度、fps、觀看人數</text>
+  <text x="760" y="668" text-anchor="middle" font-size="17" fill="#334155">相容模式：解碼子串流 → MJPEG 960×480</text>
+  <text x="760" y="700" text-anchor="middle" font-size="15" fill="#64748b">只有選相容模式時，樹莓派才會解碼</text>
+
+  <!-- systemd -->
+  <text x="760" y="768" text-anchor="middle" font-size="17" fill="#166534">systemd 服務：開機自動啟動 · 當掉 3 秒後自動重開</text>
+
+  <!-- Camera -> MediaMTX -->
+  <line x1="290" y1="300" x2="466" y2="300" stroke="#334155" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="360" y="284" text-anchor="middle" font-size="15" fill="#334155">RTSP / TCP</text>
+  <text x="360" y="324" text-anchor="middle" font-size="15" fill="#334155">主 + 子串流</text>
+
+  <!-- Camera -> web_viewer (compat) -->
+  <line x1="290" y1="600" x2="466" y2="600" stroke="#64748b" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#ag)"/>
+  <text x="360" y="584" text-anchor="middle" font-size="15" fill="#64748b">RTSP 子串流</text>
+  <text x="360" y="624" text-anchor="middle" font-size="15" fill="#64748b">（相容模式用）</text>
+
+  <!-- VLC / NVR -->
+  <rect x="1250" y="150" width="310" height="120" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+  <text x="1405" y="196" text-anchor="middle" font-size="22" font-weight="700" fill="#1e293b">VLC / NVR</text>
+  <text x="1405" y="228" text-anchor="middle" font-size="16" fill="#334155">其他程式直接拉轉送的串流</text>
+  <text x="1405" y="252" text-anchor="middle" font-size="15" fill="#64748b">/cam（4K）· /sub</text>
+
+  <!-- Browser -->
+  <rect x="1250" y="320" width="310" height="420" rx="14" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+  <text x="1405" y="366" text-anchor="middle" font-size="22" font-weight="700" fill="#065f46">瀏覽器</text>
+  <text x="1405" y="394" text-anchor="middle" font-size="16" fill="#065f46">電腦 / 手機，不用裝 App</text>
+  <line x1="1280" y1="416" x2="1530" y2="416" stroke="#6ee7b7" stroke-width="1.5"/>
+  <text x="1280" y="450" font-size="16" fill="#334155">· WebRTC，裝置自己硬體解碼</text>
+  <text x="1280" y="482" font-size="16" fill="#334155">· 畫質：4K / 1080P / 相容模式</text>
+  <text x="1280" y="514" font-size="16" fill="#334155">· 平面全景</text>
+  <text x="1280" y="546" font-size="16" fill="#334155">· WebGL 360° 檢視</text>
+  <text x="1294" y="572" font-size="15" fill="#64748b">拖曳轉視角、滾輪縮放</text>
+  <text x="1280" y="606" font-size="16" fill="#334155">· 一鍵截圖</text>
+  <line x1="1280" y1="630" x2="1530" y2="630" stroke="#6ee7b7" stroke-width="1.5"/>
+  <text x="1280" y="660" font-size="15" fill="#065f46">4K：24~29 fps · 延遲約 0.3 秒</text>
+  <text x="1280" y="686" font-size="15" fill="#065f46">1080P：15 fps · 延遲約 0.08 秒</text>
+  <text x="1280" y="712" font-size="15" fill="#065f46">Wi-Fi 流量約 8 Mbps（4K）</text>
+
+  <!-- MediaMTX -> VLC -->
+  <line x1="1050" y1="230" x2="1246" y2="230" stroke="#334155" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="1150" y="218" text-anchor="middle" font-size="15" fill="#334155">RTSP :8554</text>
+
+  <!-- MediaMTX -> Browser (media) -->
+  <line x1="1050" y1="380" x2="1246" y2="380" stroke="#2563eb" stroke-width="3.5" marker-end="url(#ab)"/>
+  <text x="1150" y="362" text-anchor="middle" font-size="15" font-weight="700" fill="#2563eb">WebRTC 影像</text>
+  <text x="1150" y="404" text-anchor="middle" font-size="15" fill="#2563eb">UDP :8189</text>
+
+  <!-- web_viewer <-> Browser -->
+  <line x1="1054" y1="600" x2="1246" y2="600" stroke="#7c3aed" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="1150" y="582" text-anchor="middle" font-size="15" fill="#7c3aed">HTTP :8000</text>
+  <text x="1168" y="624" text-anchor="middle" font-size="14" fill="#7c3aed">網頁·信令·MJPEG</text>
+
+  <!-- Footer -->
+  <text x="800" y="876" text-anchor="middle" font-size="17" fill="#475569">對照：樹莓派 3 自己解碼 4K 只有約 1 fps，只轉送後 24~29 fps</text>
+</svg>

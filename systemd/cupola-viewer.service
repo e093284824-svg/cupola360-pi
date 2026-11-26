@@ -1,0 +1,15 @@
+[Unit]
+Description=Cupola360 即時畫面網頁（port 8000）
+Wants=network-online.target cupola-mediamtx.service
+After=network-online.target cupola-mediamtx.service
+
+[Service]
+User=leo
+WorkingDirectory=/home/leo/cupola360
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/leo/cupola360/web_viewer.py --url rtsp://192.168.2.100/substream
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

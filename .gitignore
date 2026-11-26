@@ -1,0 +1,8 @@
+# 執行時產生的檔案（不進版本控制）
+__pycache__/
+*.pyc
+*.log
+*.tmp
+rec_state.json
+rec_password
+snapshots/

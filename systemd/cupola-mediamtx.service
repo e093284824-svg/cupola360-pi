@@ -1,0 +1,14 @@
+[Unit]
+Description=Cupola360 4K 轉送（MediaMTX）
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=leo
+WorkingDirectory=/home/leo/mediamtx
+ExecStart=/home/leo/mediamtx/mediamtx /home/leo/mediamtx/cupola.yml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

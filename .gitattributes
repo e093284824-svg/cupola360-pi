@@ -1,0 +1,4 @@
+# 樹莓派／Orin 上執行的腳本一律用 LF 換行
+* text=auto eol=lf
+*.png binary
+*.jpg binary
