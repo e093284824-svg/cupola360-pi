@@ -4,8 +4,10 @@
 - MediaMTX 設定檔裡 cam 預設 record: yes，開機一連上攝影機就馬上開始錄（不用等這支程式）。
 - 這裡從「攝影機第一次連上、開始錄影」起算；錄滿 duration 後，透過 MediaMTX 本機 API
   把 cam 改成 record: false、sourceOnDemand: true（不錄了，也不再一直向攝影機拉 4K）。
-- 計時存在 /dev/shm（記憶體，斷電或重開機就清空），用的是開機後的單調時鐘：
-  所以網頁服務或 MediaMTX 中途重啟都不會重新計時，只有重新通電才會再錄一輪。
+- 計時存在 /tmp，記下這次開機的 boot_id，用的是開機後的單調時鐘：
+  所以網頁服務或 MediaMTX 中途重啟都不會重新計時，只有重新通電（boot_id 不同）才會再錄一輪。
+  不放 /dev/shm：systemd-logind 的 RemoveIPC 會在 leo 的登入（SSH）全部登出時清掉 leo 在 /dev/shm 的檔案，
+  之後服務一重啟就會重新計時（2026-12-01 實測）。
 - MediaMTX 重啟後會重新讀設定檔（record: yes），這裡會在幾秒內再把它關掉。
 """
 
@@ -15,7 +17,7 @@ import threading
 import time
 import urllib.request
 
-STATE_FILE = "/dev/shm/cupola_rec_session.json"
+STATE_FILE = "/tmp/cupola_rec_session.json"
 
 
 def _boot_id():

@@ -3,7 +3,7 @@ import struct
 import time
 import unittest
 
-from rtp_relay import AudioRetimer, AvRelay, av_sdp
+from rtp_relay import AudioDelay, AudioRetimer, AvRelay, av_sdp
 from tests.test_rtp_relay import SDP, FakeRtspServer, rtp
 
 SDP_AAC = SDP.replace("a=rtpmap:97 mpeg4-generic/48000/2\r\n",
@@ -117,6 +117,99 @@ class RetimerTest(unittest.TestCase):
         self.assertIsNone(r.process(b"\x00" * 20))          # 不是 RTP v2
 
 
+def vid(ts, marker=True):
+    return struct.pack(">BBHII", 0x80, 96 | (0x80 if marker else 0), 1, ts & 0xFFFFFFFF, 1234) + bytes(50)
+
+
+def aud(idx):
+    """一個 AU 的 AAC 封包，內容帶擷取編號（retimer 會改序號和時間戳記，內容不動）。"""
+    return (struct.pack(">BBHII", 0x80, 97, idx & 0xFFFF, 0, 5678) + struct.pack(">H", 16)
+            + bytes([1, 0]) + struct.pack(">I", idx))
+
+
+class AudioDelayTest(unittest.TestCase):
+    def simulate(self, lead, first_video_at=1.0, seconds=30.0, delay=None):
+        """模擬攝影機開頭先送一批舊畫面（影像時間軸超前 lead 秒），量 MediaMTX 看到的兩軌時間差。
+
+        MediaMTX 模型：每一軌第一個封包收到的時間當起點，之後照時間戳記算。
+        """
+        t = [0.0]
+        delay = delay or AudioDelay()
+        ret = AudioRetimer(clock=lambda: t[0])
+        aframe = 1024 / 48000
+        events = []                                   # (收到時間, 種類, 擷取時間)
+        n = int(seconds / aframe)
+        events += [(i * aframe, "a", i * aframe) for i in range(n)]
+        c = first_video_at - lead                     # 第一張畫面是 lead 秒前拍的，和後面那批一起在 first_video_at 收到
+        while c < seconds:
+            events.append((max(c, first_video_at), "v", c))
+            c += 0.05
+        events.sort(key=lambda e: (e[0], e[1] != "v"))
+        v_first = a_first = None
+        a_ts0 = None
+        errs = []
+        for arr, kind, cap in events:
+            t[0] = arr
+            if kind == "v":
+                delay.video(vid(int(cap * 90000)), arr)
+                if v_first is None:
+                    v_first = (arr, cap)
+            else:
+                delay.audio(aud(int(round(cap / aframe))), arr)
+            for pkt in delay.release(arr):
+                out = ret.process(pkt)
+                if out is None:
+                    continue
+                ts = ts_of(out)
+                if a_first is None:
+                    a_first, a_ts0 = arr, ts
+                a_pts = a_first + ((ts - a_ts0) & 0xFFFFFFFF) / 48000
+                a_cap = struct.unpack(">I", out[-4:])[0] * aframe
+                v_pts_same_moment = v_first[0] + (a_cap - v_first[1])     # 同一時刻拍的畫面在 MediaMTX 的時間
+                errs.append(a_pts - v_pts_same_moment)
+        return delay, ret, errs
+
+    def test_audio_aligned_to_video_lead(self):
+        for lead in (0.0, 0.2, 1.0, 1.98, 2.9):
+            with self.subTest(lead=lead):
+                delay, ret, errs = self.simulate(lead)
+                self.assertAlmostEqual(delay.lead, lead, delta=0.06)
+                self.assertGreater(len(errs), 1000)
+                worst = max(abs(e) for e in errs)
+                self.assertLess(worst, 0.1, f"聲音和畫面差 {worst:.2f} 秒")
+                self.assertEqual(ret.jumps, 0)
+
+    def test_without_fix_audio_lags(self):
+        """對照：不延後聲音（舊做法）時，聲音會落後 lead 秒。"""
+        class NoLead(AudioDelay):
+            def video(self, pkt, now):            # 不量影像超前多少，聲音照收到就送
+                if self.v_arr0 is None:
+                    self.v_arr0 = now
+        _d, _r, errs = self.simulate(2.0, delay=NoLead())
+        late = sum(errs[len(errs) // 2:]) / (len(errs) - len(errs) // 2)
+        self.assertAlmostEqual(late, -2.0, delta=0.15, msg="舊做法聲音應該落後約 2 秒")
+
+    def test_no_video_releases_after_timeout(self):
+        d = AudioDelay(no_video_s=5.0)
+        d.audio(aud(1), 0.0)
+        self.assertEqual(d.release(1.0), [])
+        d.audio(aud(2), 5.0)
+        out = d.release(5.0)
+        self.assertEqual([struct.unpack(">I", p[-4:])[0] for p in out], [2], "太舊的丟掉，從現在的開始送")
+
+    def test_video_timestamp_wraparound(self):
+        d = AudioDelay()
+        ts = 0xFFFFFFFF - 90000                          # 1 秒後繞回 0
+        for i in range(60):
+            d.video(vid(ts + i * 4500), 10.0 + i * 0.05)
+        self.assertAlmostEqual(d.lead, 0.0, delta=0.01)
+
+    def test_non_marker_packets_ignored(self):
+        d = AudioDelay()
+        d.video(vid(0, marker=False), 0.0)
+        self.assertIsNone(d.v_arr0)
+
+
 class FakeAvServer(FakeRtspServer):
     def _handle(self, conn):
         import tests.test_rtp_relay as base
@@ -134,7 +227,7 @@ class AvRelayTest(unittest.TestCase):
         self.addCleanup(src.close)
         self.addCleanup(dst.close)
         relay = AvRelay(f"rtsp://127.0.0.1:{src.port}/cam", f"rtsp://127.0.0.1:{dst.port}/camr",
-                        log=lambda *_: None)
+                        log=lambda *_: None, delay_factory=lambda: AudioDelay(settle_s=0, no_video_s=0))
         relay.start()
         deadline = time.time() + 5
         while sum(1 for ch, _ in dst.received if ch == 0) < 50 and time.time() < deadline:

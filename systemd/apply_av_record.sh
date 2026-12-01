@@ -15,7 +15,7 @@ cp /etc/systemd/system/cupola-viewer.service /etc/systemd/system/cupola-viewer.s
 install -m 644 $H/cupola360/systemd/cupola-viewer.service /etc/systemd/system/cupola-viewer.service
 systemctl daemon-reload
 # 這次開機已經錄過的話，重新計時再錄一輪 10 分鐘（測試用）
-rm -f /dev/shm/cupola_rec_session.json
+rm -f /tmp/cupola_rec_session.json /dev/shm/cupola_rec_session.json
 systemctl restart cupola-mediamtx cupola-viewer
 sleep 3
 systemctl --no-pager --lines=0 status cupola-mediamtx cupola-viewer | grep -E "Active|●"

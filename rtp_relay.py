@@ -231,6 +231,85 @@ class AudioRetimer:
         return bytes(out)
 
 
+class AudioDelay:
+    """讓聲音跟影像的時間軸對齊：量影像時間戳記比實際時間超前多少（lead），聲音就晚多少再送。
+
+    攝影機每次開始送主串流時，會先一口氣送出上一個關鍵畫面之後存著的畫面（GOP 60 ＝ 最多 3 秒），
+    之後影像時間戳記就一直比實際時間超前 0～3 秒（每次不一樣）；聲音則照實際時間來。
+    MediaMTX 以每一軌第一個封包「收到的時間」對齊兩軌，所以聲音會落後 lead 秒：
+    錄影每段開頭的那 lead 秒聲音被丟掉、聲音也和畫面不同步（2026-12-01 實測 lead 0.2～2.9 秒）。
+
+    - 影像：每張畫面最後一個封包（marker）算 lead＝影像時間軸現在的位置 − 實際時間，取最近 window_s 秒的最大值
+    - 聲音：先排隊，收到後再等 lead 秒才放出去；第一個影像封包後等 settle_s 秒（開頭那批舊畫面送完）才開始放
+    - 一直沒有影像（no_video_s 秒）就當 lead＝0，照收到就送
+    """
+
+    def __init__(self, video_rate=90000, settle_s=3.0, window_s=5.0, no_video_s=5.0, max_queue_s=5.0):
+        self.video_rate = video_rate
+        self.settle = settle_s
+        self.window = window_s
+        self.no_video = no_video_s
+        self.max_queue = max_queue_s
+        self.t_start = None
+        self.v_arr0 = None
+        self.v_ts_last = None
+        self.v_pos = 0            # 影像時間軸（取樣數，展開 32 位元繞回）
+        self._leads = []          # (收到時間, lead)，遞減排列，用來取視窗最大值
+        self.lead = 0.0
+        self.started = False
+        self.queue = []           # (收到時間, 封包)
+        self.discarded = 0
+
+    def video(self, pkt, now):
+        if self.t_start is None:
+            self.t_start = now
+        if len(pkt) < 12 or not (pkt[1] & 0x80):
+            return
+        ts = struct.unpack(">I", pkt[4:8])[0]
+        if self.v_arr0 is None:
+            self.v_arr0 = now
+            self.v_ts_last = ts
+        d = (ts - self.v_ts_last) & 0xFFFFFFFF
+        if d >= 0x80000000:
+            d -= 0x100000000
+        self.v_ts_last = ts
+        self.v_pos += d
+        lead = self.v_pos / self.video_rate - (now - self.v_arr0)
+        while self._leads and self._leads[-1][1] <= lead:
+            self._leads.pop()
+        self._leads.append((now, lead))
+        while self._leads[0][0] < now - self.window:
+            self._leads.pop(0)
+        self.lead = max(0.0, self._leads[0][1])
+
+    def audio(self, pkt, now):
+        if self.t_start is None:
+            self.t_start = now
+        self.queue.append((now, pkt))
+        while self.queue and self.queue[0][0] < now - self.max_queue:   # 不讓佇列無限長
+            self.queue.pop(0)
+            self.discarded += 1
+
+    def release(self, now):
+        """回傳現在可以送出的聲音封包。"""
+        if not self.started:
+            if self.v_arr0 is not None:
+                ready = now - self.v_arr0 >= self.settle
+            else:
+                ready = self.t_start is not None and now - self.t_start >= self.no_video
+            if not ready:
+                return []
+            self.started = True
+            # 開頭排太久的（收到時間 + lead 早就過了）丟掉，第一個送出的封包要剛好對齊
+            while self.queue and self.queue[0][0] + self.lead < now - 0.05:
+                self.queue.pop(0)
+                self.discarded += 1
+        out = []
+        while self.queue and self.queue[0][0] + self.lead <= now:
+            out.append(self.queue.pop(0)[1])
+        return out
+
+
 class VideoRelay:
     def __init__(self, src, dst, log=print, retry=3.0, keepalive=20.0):
         self.src = src
@@ -341,10 +420,12 @@ class AvRelay(VideoRelay):
 
     label = "影像＋聲音"
 
-    def __init__(self, *args, retimer_factory=AudioRetimer, **kwargs):
+    def __init__(self, *args, retimer_factory=AudioRetimer, delay_factory=AudioDelay, **kwargs):
         super().__init__(*args, **kwargs)
         self.retimer_factory = retimer_factory
+        self.delay_factory = delay_factory
         self.retimer = None
+        self.delay = None
 
     def start(self):
         with self._lock:
@@ -353,7 +434,7 @@ class AvRelay(VideoRelay):
             self.want = True
             self._thread = threading.Thread(target=self._run, daemon=True)
             self._thread.start()
-        self.log(f"影像轉送：開始（{self.src} → {self.dst}，影像＋聲音，聲音時間戳記依實際時間修正）")
+        self.log(f"影像轉送：開始（{self.src} → {self.dst}，影像＋聲音，聲音對齊影像時間軸）")
 
     def _relay_once(self):
         src = RtspConn(self.src)
@@ -382,18 +463,28 @@ class AvRelay(VideoRelay):
         dst.sock.settimeout(None)
         threading.Thread(target=self._drain, args=(dst,), daemon=True).start()
         self.retimer = self.retimer_factory(**ainfo) if ainfo else None
+        self.delay = delay = self.delay_factory() if ainfo else None
         self.connected = True
         last_ka = time.monotonic()
+        logged = False
         while self.want:
             fr = src.read_frame()
+            now = time.monotonic()
             if fr:
                 if fr[0] == 0:
                     dst.send_frame(0, fr[1])
-                elif fr[0] == 2 and self.retimer is not None:
-                    out = self.retimer.process(fr[1])
+                    if delay is not None:
+                        delay.video(fr[1], now)
+                elif fr[0] == 2 and delay is not None:
+                    delay.audio(fr[1], now)
+            if delay is not None:
+                for pkt in delay.release(now):
+                    out = self.retimer.process(pkt)
                     if out is not None:
                         dst.send_frame(2, out)
-            now = time.monotonic()
+                if delay.started and not logged:
+                    logged = True
+                    self.log(f"影像轉送：影像時間軸超前 {delay.lead:.2f} 秒，聲音延後同樣時間送出以對齊")
             if now - last_ka >= self.keepalive:
                 src.send_request("GET_PARAMETER", self.src)
                 last_ka = now
@@ -403,4 +494,8 @@ class AvRelay(VideoRelay):
         r = self.retimer
         if r is not None:
             st["audio"] = {"sent": r.sent, "dropped": r.dropped, "jumps": r.jumps}
+        d = self.delay
+        if d is not None:
+            st.setdefault("audio", {}).update(
+                {"video_lead_s": round(d.lead, 3), "queued": len(d.queue), "discarded": d.discarded})
         return st

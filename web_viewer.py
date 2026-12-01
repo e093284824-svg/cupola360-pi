@@ -110,7 +110,8 @@ class JpegHub:
             return self.seq, self.jpeg
 
 
-def make_handler(hub, source_label, whep_base, janitor=None, session=None, control=None, auth=None):
+def make_handler(hub, source_label, whep_base, janitor=None, session=None, control=None, auth=None,
+                 relay=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -150,6 +151,7 @@ def make_handler(hub, source_label, whep_base, janitor=None, session=None, contr
                     "rec_session": session.status() if session else None,
                     "rec_control": control.status() if control else None,
                     "rec_auth": bool(control and auth and auth.enabled),
+                    "rec_relay": relay.status() if relay else None,
                 }).encode()
                 self._send(200, "application/json", body)
             else:
@@ -340,7 +342,7 @@ def main():
                   max_width=args.mjpeg_width)
     server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(hub, mask_url(args.url),
                                                                   args.mediamtx.rstrip("/"), janitor,
-                                                                  session, control, auth))
+                                                                  session, control, auth, relay))
     server.daemon_threads = True
     log(f"網頁已啟動：http://<樹莓派IP>:{args.port}   影像來源：{mask_url(args.url)}")
 
