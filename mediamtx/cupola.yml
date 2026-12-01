@@ -29,14 +29,20 @@ webrtcLocalUDPAddress: :8189
 webrtcIPsFromInterfacesList: [wlan0]
 
 paths:
-  # 主串流 3840x1920 30fps（含聲音）：通電開機就開始錄影
-  # 錄滿 10 分鐘後，web_viewer.py 的錄影控制會透過 API 關掉錄影（下次通電再錄）
+  # 主串流 3840x1920 20fps（含聲音）：給網頁看、也給錄影轉送當來源；有人用才向攝影機拉流
+  # 不直接錄 cam：攝影機聲音時間戳記不準，直接錄會一直「drift 重設」漏掉幾秒
   cam:
     source: rtsp://192.168.2.100/streaming
     rtspTransport: tcp
-    sourceOnDemand: no
+    sourceOnDemand: yes
+    sourceOnDemandCloseAfter: 15s
+  # 錄影用：web_viewer.py 的轉送（rtp_relay.AvRelay）把 cam 的影像原封不動、
+  # 聲音依實際時間修正時間戳記後推到這裡（--rec-relay cam:camr --rec-audio），錄影有聲音也不會被重設
+  # 通電開機就開始錄，錄滿 10 分鐘後 web_viewer.py 透過 API 關掉 record 並停止轉送（下次通電再錄）
+  camr:
+    source: publisher
     record: yes
-    # 錄在 /mnt/usb/cupola_rec/cam/，每 1 分鐘一個檔（約 40MB），檔名是開始錄的時間
+    # 錄在 /mnt/usb/cupola_rec/camr/，每 1 分鐘一個檔（約 40MB），檔名是開始錄的時間
     # 1 分鐘一段：突然斷電最多只影響最後那 1 分鐘；MPEG-TS 被切斷也還能播
     recordPath: /mnt/usb/cupola_rec/%path/%Y-%m-%d_%H-%M-%S
     recordFormat: mpegts

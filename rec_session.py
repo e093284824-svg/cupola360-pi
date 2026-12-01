@@ -29,7 +29,7 @@ def _boot_id():
 class RecSession:
     def __init__(self, path="cam", duration=600.0, api="http://127.0.0.1:9997", interval=2.0,
                  log=print, state_file=STATE_FILE, clock=time.monotonic, http=None,
-                 boot_id=_boot_id, on_stop=None, can_record=None):
+                 boot_id=_boot_id, on_stop=None, can_record=None, stop_fields=None):
         self.path = path
         self.duration = duration
         self.api = api.rstrip("/")
@@ -42,6 +42,9 @@ class RecSession:
         self.on_stop = on_stop
         # 能不能真的寫進隨身碟（例如有沒有掛載）；不能寫的話不開始計時
         self.can_record = can_record or (lambda: True)
+        # 錄完時要改的 MediaMTX 設定：攝影機路徑順便改成有人看才拉流；
+        # 錄的是轉送路徑（來源是推流）時只能關 record，不能設 sourceOnDemand
+        self.stop_fields = stop_fields or {"record": False, "sourceOnDemand": True}
         self.start = None     # 這次通電開始錄影的時間（單調時鐘）
         self.stopped = False
         self._load()
@@ -104,7 +107,7 @@ class RecSession:
             if self.stopped:
                 # 已經錄完：確保 MediaMTX（例如重啟後）沒有又開始錄
                 if self._config().get("record"):
-                    self._patch(record=False, sourceOnDemand=True)
+                    self._patch(**self.stop_fields)
                     self.log("錄影控制：MediaMTX 重啟後又開始錄影，已重新關閉")
                 return
             if self.start is None:
@@ -114,7 +117,7 @@ class RecSession:
                     self.log(f"錄影控制：攝影機已連上，開始計時，錄 {self.duration / 60:.0f} 分鐘後停止")
                 return
             if self.clock() - self.start >= self.duration:
-                self._patch(record=False, sourceOnDemand=True)
+                self._patch(**self.stop_fields)
                 self.stopped = True
                 self._save()
                 self.log(f"錄影控制：已錄滿 {self.duration / 60:.0f} 分鐘，停止錄影（下次通電會再錄）")

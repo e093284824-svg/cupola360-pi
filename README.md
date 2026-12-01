@@ -113,7 +113,13 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
 ## 通電自動錄影（4K，每次 10 分鐘）
 
 - 隨身碟（序號 980D-2B32，FAT32，原本的檔案保留）開機自動掛載到 `/mnt/usb`（`sudo ~/cupola360/systemd/setup_usb.sh` 設定）
-- 通電後攝影機一連上就錄主串流 4K + 聲音，存到 `/mnt/usb/cupola_rec/cam/`，**每 1 分鐘一個 .ts 檔（約 40MB）**，檔名是開始時間
+- 通電後攝影機一連上就錄主串流 4K + 聲音，存到 `/mnt/usb/cupola_rec/camr/`（2026-12-01 以前在 `cam/`），**每 1 分鐘一個 .ts 檔（約 40MB）**，檔名是開始時間
+- **錄影錄轉送路徑 camr（有聲音）**：`web_viewer.py --rec-relay cam:camr --rec-audio`（參數在 `systemd/viewer.env`，改完 `sudo -n systemctl restart cupola-viewer`）。
+  轉送（`rtp_relay.AvRelay`）影像原封不動，聲音依實際時間重標時間戳記、跑太快就丟掉多的 21ms 片段（`AudioRetimer`）。
+  原因：攝影機聲音時間戳記剛開始串流時快約 4%，直接錄 cam 時 MediaMTX 會「detected drift … resetting」，每次少錄幾秒（2026-12-01 11:42 那輪中斷 3 次、共約 40 秒）。
+  實測（2026-12-01 13:25，同時用平板看 4K 和 1080P）：10 個檔案完全接續、0 次重設、每段 20.0 fps、聲音和影像長度一致（a/v 1.000），停頓 >100ms 每分鐘 0～1 次
+  - 套用（一次，需要 sudo）：`sudo ~/cupola360/systemd/apply_av_record.sh`
+  - 平板建議看 1080P：看 4K 會塞滿樹莓派 3 的 Wi-Fi（網頁會丟畫面、SSH 變很慢），但不影響錄影
 - 從開始錄起算 **10 分鐘自動停止**（[rec_session.py](rec_session.py)，用 MediaMTX API 關錄影）；服務中途重啟不會重新計時，**重新通電才再錄一輪**。改時間：`cupola-viewer.service` 加 `--rec-minutes N`（0＝一直錄）
 - 隨身碟剩不到 4GB 時自動刪最舊的錄影（[rec_janitor.py](rec_janitor.py)），只刪 `cupola_rec` 裡的 .ts/.mp4
 - 隨身碟沒插時 `/mnt/usb` 不可寫入，不會誤寫進 SD 卡

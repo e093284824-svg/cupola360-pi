@@ -27,7 +27,7 @@ from mtx_watchdog import MtxWatchdog  # noqa: E402
 from rec_janitor import RecJanitor  # noqa: E402
 from rec_session import RecSession  # noqa: E402
 from rec_control import RecControl  # noqa: E402
-from rtp_relay import VideoRelay  # noqa: E402
+from rtp_relay import AvRelay, VideoRelay  # noqa: E402
 from rec_auth import RecAuth  # noqa: E402
 from led_status import LedStatus  # noqa: E402
 
@@ -262,8 +262,11 @@ def main():
     p.add_argument("--rec-control", action="store_true",
                    help="在網頁上提供開始／停止錄影按鈕，狀態重開機後維持（會關掉 --rec-minutes 的計時）")
     p.add_argument("--rec-relay", default=None, metavar="SRC:DST",
-                   help="錄影改錄「只有影像」的串流：把 MediaMTX 的 SRC 路徑影像轉到 DST 路徑再錄 DST"
-                        "（例如 cam:camv；攝影機聲音時間戳記不準造成錄影一直重設時用，要搭配 --rec-control）")
+                   help="錄影改錄轉送的串流：把 MediaMTX 的 SRC 路徑轉到 DST 路徑再錄 DST"
+                        "（例如 cam:camv；攝影機聲音時間戳記不準造成錄影一直重設時用）。"
+                        "預設只轉影像；加 --rec-audio 會連聲音一起轉並修正時間戳記")
+    p.add_argument("--rec-audio", action="store_true",
+                   help="搭配 --rec-relay：聲音也轉過去（依實際時間修正時間戳記），錄影有聲音")
     p.add_argument("--rec-stall-minutes", type=float, default=2,
                    help="開著錄影卻超過幾分鐘沒有新的錄影寫入就警告（預設 2）")
     p.add_argument("--rec-password-file", default=os.path.join(HERE, "rec_password"),
@@ -281,10 +284,10 @@ def main():
     control = None   # 錄影開關（下面才建立）；清理程式等它建好才啟動，避免一開始誤刪
     always = [x for x in args.record_paths.split(",") if x]
     relay = None
-    if args.rec_control and always and args.rec_relay:
+    if always and args.rec_relay:
         src, _, dst = args.rec_relay.partition(":")
         rtsp = os.environ.get("CUPOLA_MTX_RTSP", "rtsp://127.0.0.1:8554")
-        relay = VideoRelay(f"{rtsp}/{src}", f"{rtsp}/{dst}", log=log)
+        relay = (AvRelay if args.rec_audio else VideoRelay)(f"{rtsp}/{src}", f"{rtsp}/{dst}", log=log)
     watchdog = None
     if not args.no_watchdog:
         watchdog = MtxWatchdog(args.mediamtx_api, log=log, always=always,
@@ -309,17 +312,25 @@ def main():
     session = None
     if args.rec_minutes > 0 and always and not control:
         def stop_watching():
-            # 錄完了：錄影路徑沒人看時就不用再檢查
+            # 錄完了：錄影路徑沒人看時就不用再檢查；有轉送就停掉（攝影機路徑沒人看會自動停止拉流）
             if watchdog:
                 watchdog.always.discard(always[0])
+            if relay:
+                relay.stop()
         session = RecSession(always[0], args.rec_minutes * 60, args.mediamtx_api, log=log,
                              on_stop=stop_watching,
-                             can_record=lambda: os.path.ismount(rec_mount))
+                             can_record=lambda: os.path.ismount(rec_mount),
+                             # 錄的是轉送路徑（推流來源）：只能關 record
+                             stop_fields={"record": False} if relay else None)
         if session.stopped:
             stop_watching()
+        elif relay:
+            relay.start()
         session.start_thread()
         log(f"錄影控制：每次通電錄 {args.rec_minutes:g} 分鐘（{always[0]}），"
             f"這次開機剩 {session.remaining() / 60:.1f} 分鐘")
+    if relay and not control and not session:
+        relay.start()        # 一直錄到斷電（--rec-minutes 0）：轉送一直開著
     janitor.start()
     led = None
     if always and not args.no_led:

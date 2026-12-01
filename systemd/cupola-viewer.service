@@ -7,7 +7,9 @@ After=network-online.target cupola-mediamtx.service
 User=leo
 WorkingDirectory=/home/leo/cupola360
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 /home/leo/cupola360/web_viewer.py --url rtsp://192.168.2.100/substream
+# 參數放在 viewer.env（不用 sudo 就能改，改完 sudo -n systemctl restart cupola-viewer）
+EnvironmentFile=/home/leo/cupola360/systemd/viewer.env
+ExecStart=/usr/bin/python3 /home/leo/cupola360/web_viewer.py $CUPOLA_VIEWER_ARGS
 Restart=always
 RestartSec=3
 
