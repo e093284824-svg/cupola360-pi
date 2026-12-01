@@ -120,6 +120,9 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
   實測（2026-12-01 13:25，同時用平板看 4K 和 1080P）：10 個檔案完全接續、0 次重設、每段 20.0 fps、聲音和影像長度一致（a/v 1.000），停頓 >100ms 每分鐘 0～1 次
   - 套用（一次，需要 sudo）：`sudo ~/cupola360/systemd/apply_av_record.sh`
   - 平板建議看 1080P：看 4K 會塞滿樹莓派 3 的 Wi-Fi（網頁會丟畫面、SSH 變很慢），但不影響錄影
+
+**系統優化**（2026-12-01，`sudo ~/cupola360/systemd/optimize_pi.sh`）：系統紀錄上限 50MB、關閉 apt 自動更新（斷電時更新到一半會弄壞系統；要更新請手動 `sudo apt update && sudo apt upgrade` 且別斷電）、移除 snap/lxd（沒有容器）、關閉藍牙。
+結果：開機 1 分 28 秒 → **51 秒**；SD 卡剩餘 497MB → **1.2GB**；kachaka、Tailscale、avahi 服務都正常。
 - 從開始錄起算 **10 分鐘自動停止**（[rec_session.py](rec_session.py)，用 MediaMTX API 關錄影）；服務中途重啟不會重新計時，**重新通電才再錄一輪**。改時間：`cupola-viewer.service` 加 `--rec-minutes N`（0＝一直錄）
 - 隨身碟剩不到 4GB 時自動刪最舊的錄影（[rec_janitor.py](rec_janitor.py)），只刪 `cupola_rec` 裡的 .ts/.mp4
 - 隨身碟沒插時 `/mnt/usb` 不可寫入，不會誤寫進 SD 卡
