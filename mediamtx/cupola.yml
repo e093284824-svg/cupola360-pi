@@ -43,9 +43,13 @@ paths:
     source: publisher
     record: yes
     # 錄在 /mnt/usb/cupola_rec/camr/，每 1 分鐘一個檔（約 40MB），檔名是開始錄的時間
-    # 1 分鐘一段：突然斷電最多只影響最後那 1 分鐘；MPEG-TS 被切斷也還能播
-    recordPath: /mnt/usb/cupola_rec/%path/%Y-%m-%d_%H-%M-%S
-    recordFormat: mpegts
+    # 分段式 MP4（fMP4，.mp4）：iPhone 可直接播；開頭先寫目錄，之後每 1 秒寫一小段，
+    # 突然斷電只少最後一小段。2026-12-01 以前用 mpegts（.ts，iPhone 要裝 VLC 才能播）
+    # 檔名加微秒（%f）：樹莓派沒有電池時鐘，斷電後開機到網路校時前，時間會從上次存的時間開始，
+    # 只用到秒的話新檔名可能和舊檔一樣而把舊錄影蓋掉
+    recordPath: /mnt/usb/cupola_rec/%path/%Y-%m-%d_%H-%M-%S-%f
+    recordFormat: fmp4
+    recordPartDuration: 1s
     recordSegmentDuration: 1m
     # 不依時間刪；由 web_viewer.py 的錄影清理依剩餘空間刪最舊的檔
     recordDeleteAfter: 0s

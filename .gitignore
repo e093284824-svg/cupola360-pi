@@ -6,3 +6,16 @@ __pycache__/
 rec_state.json
 rec_password
 snapshots/
+
+# 照片、影片、錄影紀錄一律不進版本控制（可能拍到人和現場）
+samples/
+*.jpg
+*.jpeg
+*.heic
+*.mp4
+*.ts
+*.mkv
+*.mov
+*.avi
+*.md5
+cupola_rec*/

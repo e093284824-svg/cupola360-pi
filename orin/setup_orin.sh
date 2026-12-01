@@ -35,4 +35,4 @@ visudo -cf /etc/sudoers.d/cupola
 sleep 3
 systemctl --no-pager --lines=0 status cupola-mediamtx.service cupola-viewer.service
 echo
-echo "完成。網頁：http://192.168.87.189:8000"
+echo "完成。網頁：http://$(hostname -I | cut -d" " -f1):8000"

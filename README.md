@@ -1,4 +1,66 @@
-# Cupola360 樹莓派收影像程式
+# Cupola360 360° 攝影機接收與錄影（樹莓派／Jetson Orin NX）
+
+把 Cupola360 PoE 360° 攝影機（3840x1920）接到樹莓派 3 或 Jetson Orin NX，做到：
+
+- **網頁即時看**：4K 主串流／1080P 子串流（WebRTC，樹莓派不解碼）、相容模式（MJPEG），平面全景或 360° 拖曳檢視
+- **通電自動錄影**（樹莓派）：每次通電錄 4K＋聲音 10 分鐘存到 USB 隨身碟，可隨時斷電，最多只損失最後幾秒
+- **連續循環錄影**（Orin）：網頁開關、密碼保護、只保留最近 1 小時
+- 看門狗自動處理串流卡住、綠燈顯示錄影狀態、空間不足自動刪最舊錄影、手機熱點設定
+
+![架構圖](architecture.png)
+
+## 檔案說明
+
+| 檔案 | 用途 |
+|---|---|
+| `web_viewer.py` | 主程式：網頁伺服器（埠 8000）、錄影控制、看門狗、轉送、清理、綠燈 |
+| `web/index.html` | 網頁介面（畫質選單、360° 檢視、截圖、錄影開關） |
+| `rtp_relay.py` | 影像／聲音轉送（不解碼）；`AudioRetimer` 修正攝影機聲音時間戳記 |
+| `rec_session.py` | 每次通電錄 N 分鐘（樹莓派） |
+| `rec_control.py`、`rec_auth.py` | 網頁錄影開關與密碼（Orin） |
+| `rec_janitor.py` | 依保留時間／剩餘空間／總量刪最舊錄影 |
+| `mtx_watchdog.py` | 用 MediaMTX API 偵測卡住並重連或重啟 |
+| `led_status.py` | 樹莓派綠燈（led0）狀態 |
+| `cupola_receiver.py` | 最早的 OpenCV 接收程式（顯示、截圖、錄影），也是相容模式的解碼器 |
+| `mediamtx/` | 樹莓派的 MediaMTX 設定與啟動腳本 |
+| `systemd/` | 樹莓派的服務、sudoers、隨身碟／綠燈／熱點／優化設定腳本 |
+| `orin/` | Orin NX 的設定、服務與腳本 |
+| `tests/` | 自動測試（只用標準函式庫） |
+
+## 需要的東西
+
+- Cupola360 攝影機（PoE，需要 **802.3at／PoE+** 供電器；802.3af 會讓攝影機反覆重開）
+- 樹莓派 3（Ubuntu 22.04）或 Jetson Orin NX（JetPack 6），Python 3.10
+- [MediaMTX](https://github.com/bluenviron/mediamtx) v1.21.4（放在 `~/mediamtx/`）
+- USB 隨身碟（FAT32 即可）；樹莓派建議另加 RTC 模組（例如 DS3231），沒網路時錄影檔名時間才會準
+
+## 快速安裝（樹莓派）
+
+```bash
+# 1. 程式放到 ~/cupola360，MediaMTX 放到 ~/mediamtx，並複製設定
+cp ~/cupola360/mediamtx/cupola.yml ~/cupola360/mediamtx/start_mediamtx.sh ~/mediamtx/
+# 2. eth0 設成攝影機網段固定 IP 192.168.2.50/24（無閘道），例如寫在 /etc/netplan/60-cupola-eth0.yaml 後 sudo netplan apply
+# 3. 安裝服務、隨身碟、綠燈（需要 sudo）
+sudo ~/cupola360/systemd/install_services.sh
+sudo install -m 440 ~/cupola360/systemd/cupola.sudoers /etc/sudoers.d/cupola  # 免密碼重啟服務（選用）
+sudo ~/cupola360/systemd/setup_usb.sh        # 先把腳本裡的隨身碟 UUID 改成自己的
+sudo ~/cupola360/systemd/setup_led.sh
+sudo ~/cupola360/systemd/apply_av_record.sh  # 錄影改錄有聲音的轉送路徑
+# 4. 選用
+sudo ~/cupola360/systemd/setup_hotspot.sh    # 手機熱點
+sudo ~/cupola360/systemd/optimize_pi.sh      # 系統優化
+```
+
+網頁：同網路打開 `http://<樹莓派IP>:8000`（有 mDNS 時可用 `http://<主機名稱>.local:8000`）。
+程式路徑預設是 `/home/leo/cupola360`，帳號不同時請改 `systemd/*.service` 和 `systemd/cupola.sudoers`。
+
+隱私：照片、影片、錄影檔不放進這個倉庫（見 `.gitignore`）。攝影機出廠的網頁密碼請記得更改。
+
+以下是開發時的詳細紀錄與實測結果。
+
+---
+
+## 收影像程式 cupola_receiver.py
 
 `cupola_receiver.py` 會用 RTSP 接收 Cupola360 攝影機的影像，斷線會自動重連，也可以顯示畫面、定時截圖或錄影。
 
@@ -65,7 +127,7 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
 
 改用服務後，不要再用 `start_mediamtx.sh` / `start_viewer.sh`，會和服務搶同一個埠。
 
-在同一個網路的電腦或手機打開 `http://192.168.87.237:8000`。
+在同一個網路的電腦或手機打開 `http://<樹莓派IP>:8000`。
 
 右上角「畫質」選單，**預設 1080P**（會記住每台瀏覽器上次的選擇）：
 
@@ -106,14 +168,14 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
 
 - 安裝在 `~/mediamtx/`（v1.21.4，官方 GitHub，已驗證 SHA256），設定檔 `cupola.yml`，紀錄 `mediamtx.log`
 - 有人看時才向攝影機拉流，沒人看 15 秒後自動停止
-- 其他程式（VLC、NVR）也可以直接拉轉送的串流：`rtsp://192.168.87.237:8554/cam`（4K）、`/sub`（子串流）
+- 其他程式（VLC、NVR）也可以直接拉轉送的串流：`rtsp://<樹莓派IP>:8554/cam`（4K）、`/sub`（子串流）
 - 瀏覽器分頁切到背景時，影片會暫停繪製，切回來就恢復
 - 主串流的音訊是 AAC，WebRTC 不支援，所以網頁沒有聲音
 
 ## 通電自動錄影（4K，每次 10 分鐘）
 
 - 隨身碟（序號 980D-2B32，FAT32，原本的檔案保留）開機自動掛載到 `/mnt/usb`（`sudo ~/cupola360/systemd/setup_usb.sh` 設定）
-- 通電後攝影機一連上就錄主串流 4K + 聲音，存到 `/mnt/usb/cupola_rec/camr/`（2026-12-01 以前在 `cam/`），**每 1 分鐘一個 .ts 檔（約 40MB）**，檔名是開始時間
+- 通電後攝影機一連上就錄主串流 4K + 聲音，存到 `/mnt/usb/cupola_rec/camr/`（2026-12-01 以前在 `cam/`），**每 1 分鐘一個 .mp4 檔（約 40MB）**，檔名是開始時間（含微秒，例如 `2026-12-01_14-32-04-084915.mp4`）
 - **錄影錄轉送路徑 camr（有聲音）**：`web_viewer.py --rec-relay cam:camr --rec-audio`（參數在 `systemd/viewer.env`，改完 `sudo -n systemctl restart cupola-viewer`）。
   轉送（`rtp_relay.AvRelay`）影像原封不動，聲音依實際時間重標時間戳記、跑太快就丟掉多的 21ms 片段（`AudioRetimer`）。
   原因：攝影機聲音時間戳記剛開始串流時快約 4%，直接錄 cam 時 MediaMTX 會「detected drift … resetting」，每次少錄幾秒（2026-12-01 11:42 那輪中斷 3 次、共約 40 秒）。
@@ -122,11 +184,13 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
   - 平板建議看 1080P：看 4K 會塞滿樹莓派 3 的 Wi-Fi（網頁會丟畫面、SSH 變很慢），但不影響錄影
 
 **系統優化**（2026-12-01，`sudo ~/cupola360/systemd/optimize_pi.sh`）：系統紀錄上限 50MB、關閉 apt 自動更新（斷電時更新到一半會弄壞系統；要更新請手動 `sudo apt update && sudo apt upgrade` 且別斷電）、移除 snap/lxd（沒有容器）、關閉藍牙。
-結果：開機 1 分 28 秒 → **51 秒**；SD 卡剩餘 497MB → **1.2GB**；kachaka、Tailscale、avahi 服務都正常。
+結果：開機 1 分 28 秒 → **51 秒**；SD 卡剩餘 497MB → **1.2GB**；樹莓派上其他服務（Tailscale、avahi 等）都正常。
 - 從開始錄起算 **10 分鐘自動停止**（[rec_session.py](rec_session.py)，用 MediaMTX API 關錄影）；服務中途重啟不會重新計時，**重新通電才再錄一輪**。改時間：`cupola-viewer.service` 加 `--rec-minutes N`（0＝一直錄）
 - 隨身碟剩不到 4GB 時自動刪最舊的錄影（[rec_janitor.py](rec_janitor.py)），只刪 `cupola_rec` 裡的 .ts/.mp4
 - 隨身碟沒插時 `/mnt/usb` 不可寫入，不會誤寫進 SD 卡
-- 突然斷電：最多影響最後那 1 分鐘的檔案，前面都完整；MPEG-TS 被切斷也能播
+- **錄影格式 MP4（2026-12-01 起）**：分段式 MP4（`recordFormat: fmp4`、`recordPartDuration: 1s`），iPhone／平板可直接播。開頭先寫目錄，之後每 1 秒寫一小段，斷電只少最後一小段（被切斷的檔案能否在 iPhone 播放尚待實測；不行的話改回 `recordFormat: mpegts`，iPhone 要用 VLC 播 .ts）
+- **檔名加微秒（`%f`）**：樹莓派沒有電池時鐘，斷電後開機到網路校時前（實測 1～7 分鐘）時間會從上次存的時間繼續，只用到秒的話新檔可能和舊檔同名而蓋掉
+- 突然斷電：最多影響最後那 1 分鐘的檔案，前面都完整（以下是改 MP4 前用 MPEG-TS 的實測）
   - 實測（2026-11-25 21:18 拔電）：拔電前的檔案都完整（各約 58 秒、可正常解碼）；被切斷的檔案錄了 36.8 秒、可以播，只損失最後約 2～3 秒；隨身碟原本 37 個檔案檢查碼完全相同；再通電後約 20 秒自動開始新一輪 10 分鐘
   - 斷電後 Linux 會提示 FAT「沒有正常卸載」，資料沒事；建議偶爾插到 Windows 用「掃描並修復」檢查一次
   - 開機時隨身碟辨識較慢，fstab 等待時間要 90 秒（`fix_usb_timeout.sh`）；錄影計時在隨身碟掛載後才開始
@@ -165,7 +229,7 @@ sudo systemctl disable --now cupola-mediamtx cupola-viewer  # 取消開機啟動
 
 ## Jetson Orin NX 版本（2026-11-26）
 
-Orin NX（`ssh orin`，192.168.87.189，帳號 nvidia，JetPack 6.0 / L4T R36.3.0）跑的是同一套程式，差別都放在 `orin/`：
+Orin NX（`ssh orin`，帳號 nvidia，JetPack 6.0 / L4T R36.3.0）跑的是同一套程式，差別都放在 `orin/`：
 
 | 項目 | 樹莓派 | Orin NX |
 |---|---|---|
@@ -184,12 +248,12 @@ Orin NX（`ssh orin`，192.168.87.189，帳號 nvidia，JetPack 6.0 / L4T R36.3.
 sudo ~/cupola360/orin/setup_orin.sh
 ```
 
-**錄影開關**：網頁右上角有「開始錄影／停止錄影」按鈕（`--rec-control`），狀態存在 `~/cupola360/rec_state.json`，重開機或服務重啟後維持上次狀態（第一次預設是錄影中）。也可以用 `curl -X POST -d '{"on":false}' http://192.168.87.189:8000/api/record` 控制。
+**錄影開關**：網頁右上角有「開始錄影／停止錄影」按鈕（`--rec-control`），狀態存在 `~/cupola360/rec_state.json`，重開機或服務重啟後維持上次狀態（第一次預設是錄影中）。也可以用 `curl -X POST -d '{"on":false}' http://<OrinIP>:8000/api/record` 控制。
 
 服務參數在 `orin/viewer.env`，改了不用重裝服務：`sudo -n systemctl restart cupola-viewer`。
 `web_viewer.py --rec-max-gb N` 可另設錄影總量上限（預設不限）。
 
-網頁：`http://192.168.87.189:8000`；RTSP 轉送：`rtsp://192.168.87.189:8554/cam`、`/sub`。
+網頁：`http://<OrinIP>:8000`；RTSP 轉送：`rtsp://<OrinIP>:8554/cam`、`/sub`。
 
 ### Orin 錄影只錄影像（2026-11-26）
 
@@ -215,12 +279,12 @@ MediaMTX 錄影時發現聲音和實際時間差超過 5 秒就重設錄影，�
 改成 **20 fps**（位元率 5000 kbps、GOP 60 不變）後實測：平均 19.8 fps，間隔規律地 33ms／67ms 交替（攝影機內部是 30 fps、每 3 張丟 1 張），
 超過 100ms 的停頓降到每分鐘約 11 次。若想要完全等間隔，可改 15 fps（每張 67ms）。
 
-改攝影機設定：攝影機只接在 Orin 的 eth0，要用 SSH 轉接：`ssh -4 -N -L 127.0.0.1:18080:192.168.2.100:80 nvidia@192.168.87.189`，再開 `http://127.0.0.1:18080`。
+改攝影機設定：攝影機只接在 Orin 的 eth0，要用 SSH 轉接：`ssh -4 -N -L 127.0.0.1:18080:192.168.2.100:80 nvidia@<OrinIP>`，再開 `http://127.0.0.1:18080`。
 存檔後攝影機會停送幾秒，看門狗會自動重啟 MediaMTX（實測錄影只少約 6 秒）。這個設定在攝影機上，樹莓派接回去也是 20 fps。
 
 ## 自動測試
 
-只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，39 項）：
+只用標準函式庫，Windows、樹莓派、Orin 都能跑（約 8 秒，51 項）：
 
 ```bash
 python3 -m unittest discover -s tests -t .
